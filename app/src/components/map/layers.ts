@@ -73,10 +73,6 @@ export const CYCLEWAY_COLOR = "#34C759";
 // sait pas faire varier `line-dasharray` d'un objet à l'autre : il faut une
 // seconde couche, filtrée sur la même source.
 export const ROUTE_WALK_LAYER_ID = "route-walk-layer";
-// Tracé d'une course en cours (`src/navigation/running/`).
-export const RUN_TRACE_SOURCE_ID = "run-trace-source";
-export const RUN_TRACE_CASING_ID = "run-trace-casing";
-export const RUN_TRACE_LAYER_ID = "run-trace-layer";
 // Couche technique de la vue satellite : elle ne dessine rien, elle sert
 // seulement à ce que MapLibre télécharge les tuiles vectorielles où sont lus
 // les commerces.

@@ -53,7 +53,7 @@ import { nearestOrder, parseGeoFile, thinTrack, type GeoFile, type GeoFilePoint 
 import type { NavMode } from "./navigation/route";
 import type { BookmarkFolder } from "./hooks/useBookmarks";
 import { GeoFileCard } from "./components/GeoFileCard";
-import { GEOFILE_COLOR } from "./components/MapView";
+import { GEOFILE_COLOR } from "./components/map/traces";
 import { LiveSheet, setChargersShown, setFuelLayerOn, type LiveItem, type LiveSearchRow } from "./live";
 
 // « + OSM » ne sert qu'à qui contribue, option éteinte par défaut : la fenêtre

@@ -1,6 +1,6 @@
 import { pickPoi, poiAllowOverlap, poiIconsOpacity, poiSortKey } from "./map/poiPick";
 import { installRoadShields } from "./map/roadShields";
-import { memo, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { CONFIG } from "../config";
@@ -38,10 +38,11 @@ import { geoFileBounds, type GeoFile } from "../services/geoFile";
 // dossier, et se retire avec lui.
 import type { NavChoice, NavMapState, CarTraffic } from "../navigation";
 import { followConnectivity, installOfflineTiles, offlineTransformRequest } from "../services/offline/nativeTiles";
-import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
+import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
 import { subscribeCompass } from "../navigation/compass";
 import { useLatest } from "../hooks/useLatest";
 import { applySavedPins, SAVED_PINS_LAYER_ID } from "./map/savedPins";
+import { GEOFILE_TRACE, SAVED_TRACE, runTrace, tracksFeature, useTrace } from "./map/traces";
 import { applyLive, pickLive, useBikesModeEnabled, useFuelLayerOn, useFuelModeEnabled, useLiveLayer, useShowingChargers, type LiveItem } from "../live";
 import { STOP_COLOR, pinElement, waypointPinElement, streetViewElement, dotElement, choiceBubbleElement, incidentElement, navArrowElement } from "./map/markers";
 import { NAV_GLIDE_MIN_MS, NAV_GLIDE_MAX_MS, NAV_GLIDE_JUMP_METERS, NAV_FRAME_SLACK_MS, navTuning, subscribeNavTuning, NAV_CAMERA_EASE_MS, type NavCameraPose, type NavGlide, idleGlide, shortestTurn, lerp, easeInOut, samePose } from "./map/navGlide";
@@ -55,13 +56,6 @@ const NAV_POI_REFRESH_MS = 1000;
 type SavedPlace = StoredPlace & { color: string };
 
 const NO_TRACKS: { id: string; color: string; tracks: LonLat[][] }[] = [];
-const SAVED_TRACKS_SOURCE_ID = "saved-tracks-source";
-const SAVED_TRACKS_LAYER_ID = "saved-tracks-layer";
-const GEOFILE_SOURCE_ID = "geofile-source";
-const GEOFILE_CASING_ID = "geofile-casing";
-const GEOFILE_LAYER_ID = "geofile-layer";
-/** Le violet des fichiers ouverts : ni le bleu d'un itinéraire, ni l'orange d'une course. */
-export const GEOFILE_COLOR = "#AF52DE";
 
 interface MapViewProps {
   /** Catégories cochées : la carte lit les POI correspondants dans ses tuiles. */
@@ -227,39 +221,27 @@ export const MapView = memo(function MapView({
   const coneAngleRef = useRef<number | null>(null);
   const onSelectAreaRef = useLatest(onSelectArea);
   // Le décalage de la colonne du grand écran, lu par le vol vers un lieu.
-  const insetLeftRef = useRef(insetLeft);
-  insetLeftRef.current = insetLeft;
+  const insetLeftRef = useLatest(insetLeft);
   const choiceMarkersRef = useRef<maplibregl.Marker[]>([]);
-  const choicesRef = useRef<NavChoice[] | null>(null);
-  choicesRef.current = navigation?.choices ?? null;
-  const navTrafficRef = useRef<CarTraffic | null>(null);
-  navTrafficRef.current = navigation?.traffic ?? null;
-  const boldRouteRef = useRef(false);
-  boldRouteRef.current = navigation?.boldRoute ?? false;
+  const choicesRef = useLatest<NavChoice[] | null>(navigation?.choices ?? null);
+  const navTrafficRef = useLatest<CarTraffic | null>(navigation?.traffic ?? null);
+  const boldRouteRef = useLatest(navigation?.boldRoute ?? false);
   /** Dernier cadrage joué, pour ne pas le rejouer à chaque rendu. */
   const navFrameRef = useRef<string | null>(null);
-  const onNavigationPanRef = useRef(onNavigationPan);
-  onNavigationPanRef.current = onNavigationPan;
-  const onMapErrorRef = useRef(onMapError);
-  onMapErrorRef.current = onMapError;
-  const onAttributionRef = useRef(onAttributionChange);
-  onAttributionRef.current = onAttributionChange;
-  const onSelectSavedRef = useRef(onSelectSaved);
-  onSelectSavedRef.current = onSelectSaved;
+  const onNavigationPanRef = useLatest(onNavigationPan);
+  const onMapErrorRef = useLatest(onMapError);
+  const onAttributionRef = useLatest(onAttributionChange);
+  const onSelectSavedRef = useLatest(onSelectSaved);
   const savedPlacesRef = useLatest(savedPlaces);
   // POI lus dans les tuiles : la carte en est la source, d'où une ref plutôt
   // qu'un état — ils changent à chaque déplacement et ne servent qu'ici.
   const placesRef = useRef<Place[]>([]);
-  const groupsRef = useRef(groups);
-  groupsRef.current = groups;
+  const groupsRef = useLatest(groups);
   // L'enseigne cherchée ne suit pas les déplacements : la carte garde ses
   // résultats jusqu'à ce qu'on demande explicitement de rechercher ici.
-  const brandRef = useRef(brandPlaces);
-  brandRef.current = brandPlaces;
-  const onBrandStaleRef = useRef(onBrandStale);
-  onBrandStaleRef.current = onBrandStale;
-  const onViewportRef = useRef(onViewportChange);
-  onViewportRef.current = onViewportChange;
+  const brandRef = useLatest(brandPlaces);
+  const onBrandStaleRef = useLatest(onBrandStale);
+  const onViewportRef = useLatest(onViewportChange);
   const poiTimer = useRef<number | null>(null);
   /**
    * Ce que la couche des POI montre déjà : sa source (une nouvelle après chaque
@@ -272,33 +254,23 @@ export const MapView = memo(function MapView({
   // la ref plutôt qu'un état : la carte se met à jour toute seule.
   const stopLinesRef = useRef<Map<string, StopLines>>(new Map());
   const stopLinesAbort = useRef<AbortController | null>(null);
-  const onPoiStatusRef = useRef(onPoiStatusChange);
-  onPoiStatusRef.current = onPoiStatusChange;
-  const routeRef = useRef<RouteResult | null>(route);
-  routeRef.current = route;
-  const onSelectRef = useRef(onSelectPlace);
-  onSelectRef.current = onSelectPlace;
-  const onBackgroundClickRef = useRef(onBackgroundClick);
-  onBackgroundClickRef.current = onBackgroundClick;
+  const onPoiStatusRef = useLatest(onPoiStatusChange);
+  const routeRef = useLatest<RouteResult | null>(route);
+  const onSelectRef = useLatest(onSelectPlace);
+  const onBackgroundClickRef = useLatest(onBackgroundClick);
   const styleKeyRef = useRef(styleKey(theme, basemap));
-  const trafficRef = useRef(traffic);
-  trafficRef.current = traffic;
+  const trafficRef = useLatest(traffic);
   // Les événements lus, gardés hors du rendu : la carte est leur seule
   // destinataire, et les tenir en état redessinerait l'application à chaque
   // relecture du flux.
   const trafficEventsRef = useRef<TrafficEvent[]>([]);
-  const mapillaryRef = useRef(mapillary);
-  mapillaryRef.current = mapillary;
-  const onSelectStreetPhotoRef = useRef(onSelectStreetPhoto);
-  onSelectStreetPhotoRef.current = onSelectStreetPhoto;
-  const pickingRef = useRef(picking);
-  pickingRef.current = picking;
+  const mapillaryRef = useLatest(mapillary);
+  const onSelectStreetPhotoRef = useLatest(onSelectStreetPhoto);
+  const pickingRef = useLatest(picking);
   const is3DRef = useRef(is3D);
   const reliefRef = useRef(relief);
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
-  const basemapRef = useRef(basemap);
-  basemapRef.current = basemap;
+  const themeRef = useLatest(theme);
+  const basemapRef = useLatest(basemap);
 
   // Arrêts de Transitous que les tuiles d'OSM n'ont pas, là où la région en a la
   // source (voir `transport/stops.ts`). Demandés après 400 ms sans mouvement,
@@ -559,7 +531,7 @@ export const MapView = memo(function MapView({
     // Leur échec, lui, se dit.
     const gapsFailed = wantGaps && gapsRef.current.failed && gapsPending.current === null;
     onPoiStatusRef.current(tilesPending ? "loading" : gapsFailed ? "partial" : "idle");
-  }, [refreshStopLines, refreshTransitStops, refreshTileGaps, liveShowRef, liveReplacesRef]);
+  }, [refreshStopLines, refreshTransitStops, refreshTileGaps, liveShowRef, liveReplacesRef, groupsRef, onViewportRef, onPoiStatusRef, brandRef]);
 
   // Les arrêts de Transitous arrivent après coup : la couche se relit alors.
   useEffect(() => {
@@ -1051,7 +1023,7 @@ export const MapView = memo(function MapView({
       .setLngLat([selectedPlace.lon, selectedPlace.lat])
       .addTo(map);
     selectedMarkerRef.current = marker;
-  }, [selectedPlace]);
+  }, [selectedPlace, onSelectRef]);
 
   // Repère de la vue de rue : il se pose sur la photo consultée et pivote avec
   // la caméra. Le marqueur est créé une fois puis déplacé — le recréer à chaque
@@ -1572,180 +1544,35 @@ export const MapView = memo(function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsCompass]);
 
-  // Les traces d'un fichier ouvert (GPX, KML, GeoJSON), et le cadrage sur
-  // tout ce qu'il montre — une fois, à l'ouverture. Même patron que le tracé
-  // d'une course : sa propre source, reposée après chaque changement de style.
-  const geoFileRef = useRef(geoFile);
-  geoFileRef.current = geoFile;
+  // Les traces d'un fichier ouvert (GPX, KML, GeoJSON), des dossiers allumés et
+  // de la course en cours : chacune sur sa propre source (`map/traces.ts`).
+  const fileTracks = useMemo(() => (geoFile?.tracks.length ? [tracksFeature(geoFile.tracks)] : null), [geoFile]);
+  useTrace(mapRef, GEOFILE_TRACE, fileTracks);
+  // Le cadrage sur tout ce que le fichier montre — une fois, à l'ouverture.
+  // Sans animation : un fichier ouvert depuis une autre application arrive
+  // pendant que la page revient au premier plan, où une animation ne tourne pas.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    const apply = () => {
-      const current = geoFileRef.current;
-      if (!current?.tracks.length) {
-        for (const id of [GEOFILE_LAYER_ID, GEOFILE_CASING_ID]) if (map.getLayer(id)) map.removeLayer(id);
-        if (map.getSource(GEOFILE_SOURCE_ID)) map.removeSource(GEOFILE_SOURCE_ID);
-        return;
-      }
-      const data: GeoJSON.FeatureCollection = {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: {},
-            geometry: { type: "MultiLineString", coordinates: current.tracks.map((track) => track.map((p) => [p.lon, p.lat])) },
-          },
-        ],
-      };
-      const source = map.getSource(GEOFILE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      if (source) {
-        source.setData(data);
-        return;
-      }
-      // `isStyleLoaded` reste faux tant que des tuiles arrivent : sans nouvel
-      // essai, un fichier ouvert pendant le chargement n'était jamais dessiné.
-      if (!styleReady(map)) {
-        map.once("idle", apply);
-        return;
-      }
-      map.addSource(GEOFILE_SOURCE_ID, { type: "geojson", data });
-      map.addLayer({
-        id: GEOFILE_CASING_ID,
-        type: "line",
-        source: GEOFILE_SOURCE_ID,
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.85 },
-      });
-      map.addLayer({
-        id: GEOFILE_LAYER_ID,
-        type: "line",
-        source: GEOFILE_SOURCE_ID,
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": GEOFILE_COLOR, "line-width": 4 },
-      });
-    };
-    apply();
-    // Sans animation : un fichier ouvert depuis une autre application arrive
-    // pendant que la page revient au premier plan, où une animation ne tourne pas.
-    if (geoFile) {
-      const [west, south, east, north] = geoFileBounds(geoFile);
-      if (west === east && south === north) map.jumpTo({ center: [west, south], zoom: Math.max(map.getZoom(), 15) });
-      else map.fitBounds([west, south, east, north], { padding: 80, maxZoom: 16, duration: 0 });
-    }
-    map.on("style.load", apply);
-    return () => {
-      map.off("style.load", apply);
-      map.off("idle", apply);
-    };
+    if (!map || !geoFile) return;
+    const [west, south, east, north] = geoFileBounds(geoFile);
+    if (west === east && south === north) map.jumpTo({ center: [west, south], zoom: Math.max(map.getZoom(), 15) });
+    else map.fitBounds([west, south, east, north], { padding: 80, maxZoom: 16, duration: 0 });
   }, [geoFile]);
 
-  // Les traces des dossiers allumés : comme leurs points, elles se montrent et
-  // se cachent avec le dossier, à sa couleur. Pas de cadrage : allumer un
-  // dossier ne déplace pas la carte.
-  const savedTracksRef = useRef(savedTracks);
-  savedTracksRef.current = savedTracks;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const apply = () => {
-      const current = savedTracksRef.current;
-      if (!current.length) {
-        if (map.getLayer(SAVED_TRACKS_LAYER_ID)) map.removeLayer(SAVED_TRACKS_LAYER_ID);
-        if (map.getSource(SAVED_TRACKS_SOURCE_ID)) map.removeSource(SAVED_TRACKS_SOURCE_ID);
-        return;
-      }
-      const data: GeoJSON.FeatureCollection = {
-        type: "FeatureCollection",
-        features: current.map((folder) => ({
-          type: "Feature",
-          properties: { color: folder.color },
-          geometry: { type: "MultiLineString", coordinates: folder.tracks.map((track) => track.map((p) => [p.lon, p.lat])) },
-        })),
-      };
-      const source = map.getSource(SAVED_TRACKS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      if (source) {
-        source.setData(data);
-        return;
-      }
-      if (!styleReady(map)) {
-        map.once("idle", apply);
-        return;
-      }
-      map.addSource(SAVED_TRACKS_SOURCE_ID, { type: "geojson", data });
-      map.addLayer({
-        id: SAVED_TRACKS_LAYER_ID,
-        type: "line",
-        source: SAVED_TRACKS_SOURCE_ID,
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.85 },
-      });
-    };
-    apply();
-    map.on("style.load", apply);
-    return () => {
-      map.off("style.load", apply);
-      map.off("idle", apply);
-    };
-  }, [savedTracks]);
+  // Comme leurs points, les traces des dossiers se montrent et se cachent avec
+  // le dossier, à sa couleur. Pas de cadrage : allumer un dossier ne déplace
+  // pas la carte.
+  const folderTracks = useMemo(
+    () => (savedTracks.length ? savedTracks.map((folder) => tracksFeature(folder.tracks, { color: folder.color })) : null),
+    [savedTracks],
+  );
+  useTrace(mapRef, SAVED_TRACE, folderTracks);
 
   // Le tracé d'une course (`navigation.trace`), dessiné tel qu'il arrive.
-  //
-  // **Pas par la prop `route`** : chaque changement d'itinéraire recadre la
-  // carte sur son emprise, et un tracé qui s'allonge toutes les deux secondes
-  // ferait sauter la vue autant de fois. Il a donc sa propre source, mise à jour
-  // par `setData`, et reposée après chaque changement de style — `setStyle`
-  // détruit toutes les sources.
   const trace = navigation?.trace ?? null;
-  const traceRef = useRef(trace);
-  traceRef.current = trace;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const apply = () => {
-      const current = traceRef.current;
-      if (!current) {
-        for (const id of [RUN_TRACE_LAYER_ID, RUN_TRACE_CASING_ID]) if (map.getLayer(id)) map.removeLayer(id);
-        if (map.getSource(RUN_TRACE_SOURCE_ID)) map.removeSource(RUN_TRACE_SOURCE_ID);
-        return;
-      }
-      const data: GeoJSON.FeatureCollection = {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: {},
-            geometry: { type: "LineString", coordinates: current.points.map((p) => [p.lon, p.lat]) },
-          },
-        ],
-      };
-      const source = map.getSource(RUN_TRACE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      if (source) {
-        source.setData(data);
-        return;
-      }
-      if (!styleReady(map)) return; // `style.load` le posera
-      map.addSource(RUN_TRACE_SOURCE_ID, { type: "geojson", data });
-      map.addLayer({
-        id: RUN_TRACE_CASING_ID,
-        type: "line",
-        source: RUN_TRACE_SOURCE_ID,
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.85 },
-      });
-      map.addLayer({
-        id: RUN_TRACE_LAYER_ID,
-        type: "line",
-        source: RUN_TRACE_SOURCE_ID,
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": current.color, "line-width": 5 },
-      });
-    };
-    apply();
-    map.on("style.load", apply);
-    return () => {
-      map.off("style.load", apply);
-    };
-  }, [trace]);
+  const runTracks = useMemo(() => (trace ? [tracksFeature([trace.points])] : null), [trace]);
+  const runStyle = useMemo(() => runTrace(trace?.color ?? ""), [trace?.color]);
+  useTrace(mapRef, runStyle, runTracks);
 
   // Reprendre la carte en main pendant le guidage arrête le suivi : sinon le
   // recentrage suivant ramènerait aussitôt la vue, et il serait impossible de
@@ -1783,7 +1610,7 @@ export const MapView = memo(function MapView({
       map.off("pitchstart", notify);
       map.off("zoomstart", notify);
     };
-  }, [navigating]);
+  }, [navigating, onNavigationPanRef]);
 
   // Modes en direct (`src/live/`). Après la création de la carte : les effets
   // tournent dans l'ordre de déclaration, et celui-ci a besoin d'elle.
@@ -1854,7 +1681,7 @@ export const MapView = memo(function MapView({
       essential: true,
       padding: { ...map.getPadding(), left: insetLeftRef.current },
     });
-  }, [flyTo]);
+  }, [flyTo, insetLeftRef, onNavigationPanRef]);
 
   // Le contour de la ville ou du quartier ouvert, et le cadrage sur lui. Reposé
   // après chaque changement de style, qui retire toutes nos sources.
@@ -1907,7 +1734,7 @@ export const MapView = memo(function MapView({
     return () => {
       map.off("moveend", sync);
     };
-  }, [insetLeft]);
+  }, [insetLeft, insetLeftRef]);
 
   // Remise au nord. **Le seul cap est remis**, pas l'inclinaison : en 3D, se
   // réorienter ne veut pas dire renoncer au relief qu'on est en train de
