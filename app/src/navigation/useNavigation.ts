@@ -12,7 +12,7 @@ import { useStepCounter, estimateSteps } from "./useStepCounter";
 import { sampleElevationAlong } from "./elevation";
 import { reverseGeocode } from "../services/geocode";
 import { historyRetention, useNavCameraMode, walkSummaryEnabled } from "./settings";
-import { purgeTrips, saveTrip, type Trip } from "./history";
+import { newTripId, purgeTrips, saveTrip, type Trip } from "./history";
 import { isTrivialTrip } from "./trip";
 import { navText } from "./strings";
 import { useWakeLock } from "./useWakeLock";
@@ -388,6 +388,7 @@ export function useNavigation(): NavSession {
   // temps annoncé auquel on se compare repartirait de zéro.
   const coveredRef = useRef<Covered>(emptyCovered());
   const startedAtRef = useRef(0);
+  const tripIdRef = useRef("");
   const namesRef = useLatest(names);
   /** Les coordonnées des deux extrémités, pour le géocodage inverse. */
   const endpointsRef = useRef<{ from: LonLat; to: LonLat } | null>(null);
@@ -451,6 +452,7 @@ export function useNavigation(): NavSession {
       targetsRef.current = points.slice(1);
       coveredRef.current = emptyCovered();
       startedAtRef.current = Date.now();
+      tripIdRef.current = newTripId();
       setRequest({ points, mode: navMode, profile: initial?.profile, reroute: false, preset: !!initial, track });
     },
     []
@@ -503,6 +505,7 @@ export function useNavigation(): NavSession {
     if (summaryRef.current) return; // déjà clos : l'arrivée et le bouton peuvent tomber ensemble
     const covered = merge(coveredRef.current, routeRef.current, progressRef.current);
     const trip = buildTrip(covered, {
+      id: tripIdRef.current,
       startedAt: startedAtRef.current,
       names: namesRef.current,
       mode: modeRef.current,
@@ -541,6 +544,29 @@ export function useNavigation(): NavSession {
 
     if (!showSummary) stop();
   }, [readSteps, stop, progressRef, summaryRef, routeRef, namesRef, statusRef, modeRef]);
+
+  // **Le trajet en cours est gardé quand l'appli quitte l'écran.** Il n'était
+  // écrit qu'à la fin : Android ferme une appli en arrière-plan sans prévenir,
+  // et l'heure de marche disparaissait avec elle. Même identifiant que la fiche
+  // de fin, qui réécrit donc cette entrée ; mêmes règles qu'elle (ni trajet
+  // trop court, ni « ne jamais enregistrer »).
+  useEffect(() => {
+    if (!running) return;
+    const keep = () => {
+      if (document.visibilityState !== "hidden" || historyRetention() === "off") return;
+      const trip = buildTrip(merge(coveredRef.current, routeRef.current, progressRef.current), {
+        id: tripIdRef.current,
+        startedAt: startedAtRef.current,
+        names: namesRef.current,
+        mode: modeRef.current,
+        steps: modeRef.current === "walking" ? readSteps() : null,
+        completed: false,
+      });
+      if (!isTrivialTrip(trip)) void saveTrip(trip).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", keep);
+    return () => document.removeEventListener("visibilitychange", keep);
+  }, [running, readSteps, routeRef, progressRef, namesRef, modeRef]);
 
   // Le calcul, au départ comme après un écart. Un recalcul ne remplace le
   // trajet **que s'il aboutit** : la réponse d'OSRM peut manquer, et perdre le
@@ -897,6 +923,7 @@ function merge(covered: Covered, route: NavRoute | null, progress: NavProgress |
 function buildTrip(
   covered: Covered,
   context: {
+    id: string;
     startedAt: number;
     names: { from: string; to: string };
     mode: NavMode;
@@ -907,7 +934,7 @@ function buildTrip(
   const ride = context.mode === "cycling";
   const endedAt = Date.now();
   return {
-    id: `${endedAt}-${Math.random().toString(36).slice(2, 8)}`,
+    id: context.id,
     startedAt: context.startedAt,
     endedAt,
     from: context.names.from,

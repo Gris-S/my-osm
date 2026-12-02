@@ -3,7 +3,7 @@ import type { LonLat } from "../../types";
 import { reverseGeocode } from "../../services/geocode";
 import { distance } from "../geo";
 import { sampleElevationAlong } from "../elevation";
-import { purgeTrips, saveTrip, type RunSample, type Trip } from "../history";
+import { newTripId, purgeTrips, saveTrip, type RunSample, type Trip } from "../history";
 import { historyRetention, runSummaryEnabled } from "../settings";
 import type { NavMapState } from "../useNavigation";
 import { useNavPosition, type NavFix } from "../useNavPosition";
@@ -78,6 +78,7 @@ export function useRunSession(): RunSession {
   // relevés GPS et au clic, et ne doivent pas dépendre du rendu en cours.
   const statusRef = useRef<RunStatus>("idle");
   const startedAtRef = useRef(0);
+  const tripIdRef = useRef("");
   const movingBaseRef = useRef(0);
   const resumedAtRef = useRef(0);
   const segmentRef = useRef(0);
@@ -162,6 +163,7 @@ export function useRunSession(): RunSession {
   const start = useCallback(() => {
     const at = Date.now();
     startedAtRef.current = at;
+    tripIdRef.current = newTripId();
     resumedAtRef.current = at;
     movingBaseRef.current = 0;
     segmentRef.current = 0;
@@ -209,38 +211,61 @@ export function useRunSession(): RunSession {
     setDistanceMeters(0);
   }, []);
 
+  /** La course telle qu'elle est à cet instant ; `null` pour un lancement par erreur. */
+  const tripAt = useCallback(
+    (endedAt: number): Trip | null => {
+      if (endedAt - startedAtRef.current < MIN_RUN_MS) return null;
+      const movingMs = movingMsAt(endedAt);
+      return {
+        id: tripIdRef.current,
+        kind: "run",
+        startedAt: startedAtRef.current,
+        endedAt,
+        from: fromRef.current,
+        to: "",
+        distanceMeters: distanceRef.current,
+        elapsedSeconds: movingMs / 1000,
+        pausedSeconds: Math.max(0, (endedAt - startedAtRef.current - movingMs) / 1000),
+        announcedSeconds: 0,
+        steps: 0,
+        stepSource: "estimate",
+        points: pointsRef.current,
+        samples: samplesRef.current,
+        profile: null,
+        ascent: null,
+        descent: null,
+        completed: true,
+      };
+    },
+    [movingMsAt]
+  );
+
+  // **La course en cours est gardée quand l'appli quitte l'écran** : elle
+  // n'était écrite qu'à l'arrêt, et Android ferme une appli en arrière-plan
+  // sans prévenir. Même identifiant que l'arrêt, qui réécrit donc cette entrée.
+  useEffect(() => {
+    if (!active) return;
+    const keep = () => {
+      if (document.visibilityState !== "hidden" || historyRetention() === "off") return;
+      const trip = tripAt(Date.now());
+      if (trip) void saveTrip(trip).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", keep);
+    return () => document.removeEventListener("visibilitychange", keep);
+  }, [active, tripAt]);
+
   const stop = useCallback(() => {
     if (statusRef.current === "idle") return;
-    const endedAt = Date.now();
-    const movingMs = movingMsAt(endedAt);
+    // Lue **avant** de quitter l'état en cours : le temps en mouvement en dépend.
+    const trip = tripAt(Date.now());
     setRunStatus("idle");
 
     // Un lancement par erreur : ni résumé, ni historique.
-    if (endedAt - startedAtRef.current < MIN_RUN_MS) {
+    if (!trip) {
       clearTrace();
       return;
     }
 
-    const trip: Trip = {
-      id: `${endedAt}-${Math.random().toString(36).slice(2, 8)}`,
-      kind: "run",
-      startedAt: startedAtRef.current,
-      endedAt,
-      from: fromRef.current,
-      to: "",
-      distanceMeters: distanceRef.current,
-      elapsedSeconds: movingMs / 1000,
-      pausedSeconds: Math.max(0, (endedAt - startedAtRef.current - movingMs) / 1000),
-      announcedSeconds: 0,
-      steps: 0,
-      stepSource: "estimate",
-      points: pointsRef.current,
-      samples: samplesRef.current,
-      profile: null,
-      ascent: null,
-      descent: null,
-      completed: true,
-    };
     // Fiche coupée dans la fenêtre « Modes » : la course s'enregistre de la
     // même façon, mais rien ne s'ouvre — ni maintenant, ni quand le profil
     // arrive.
@@ -257,7 +282,7 @@ export function useRunSession(): RunSession {
       .catch(() => {
         /* base indisponible : la fiche reste juste */
       });
-  }, [clearTrace, movingMsAt, setRunStatus]);
+  }, [clearTrace, tripAt, setRunStatus]);
 
   const closeSummary = useCallback(() => {
     setSummary(null);

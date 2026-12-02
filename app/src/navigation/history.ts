@@ -119,6 +119,14 @@ function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRe
   );
 }
 
+/**
+ * L'identifiant d'un trajet, **fixé à son départ** : la copie gardée quand
+ * l'appli quitte l'écran et la fiche de fin écrivent ainsi la même entrée.
+ */
+export function newTripId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** Enregistre un trajet. Le même identifiant écrase : c'est ce qui permet d'y
  *  ajouter le profil du dénivelé une fois qu'il a été lu. */
 export async function saveTrip(trip: Trip): Promise<void> {
