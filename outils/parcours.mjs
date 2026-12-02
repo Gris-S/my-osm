@@ -3062,6 +3062,50 @@ const SCENARIOS = [
   },
 
   {
+    id: "arret-voiture",
+    titre: "Ce qui redessine la carte, voiture à l'arrêt",
+    /**
+     * Mesure, pas vérification (2 décembre 2026 : 0,94 cœur et 79 images/s au
+     * feu rouge). Voiture simulée arrêtée ; pendant six secondes, on compte les
+     * rendus de la carte, les appels qui les demandent (`jumpTo`, `setData` par
+     * source, `triggerRepaint` et d'où il vient) et les images du navigateur.
+     */
+    async executer() {
+      await scene();
+      const depart = await partirEnVoiture(EVRY, CORBEIL, 1000);
+      if (!depart) return;
+      await js("(()=>{window.__parcoursRouler();return true})()");
+      await dodo(6000);
+      await js("(()=>{window.__parcoursArretA(window.__parcoursRang());return true})()");
+      await dodo(5000);
+      const compte = JSON.parse(await js(`(async()=>{
+        const map=window.__myosm.map,c={rendus:0,jumpTo:0,repaint:0,images:0,setData:{},piles:{}};
+        const rendu=()=>c.rendus++;map.on('render',rendu);
+        const j=map.jumpTo;map.jumpTo=function(...a){c.jumpTo++;return j.apply(this,a)};
+        const r=map.triggerRepaint;map.triggerRepaint=function(...a){c.repaint++;
+          const pile=new Error().stack.split('\n').slice(2,6).map((l)=>l.trim().replace(/https:\/\/localhost\/assets\//,'')).join(' < ');
+          c.piles[pile]=(c.piles[pile]??0)+1;return r.apply(this,a)};
+        const rendre=[];
+        for(const id of Object.keys(map.getStyle().sources)){const s=map.getSource(id);if(!s?.setData)continue;
+          const o=s.setData;s.setData=function(...a){c.setData[id]=(c.setData[id]??0)+1;return o.apply(this,a)};rendre.push(()=>{s.setData=o})}
+        let vivant=true;const image=()=>{c.images++;if(vivant)requestAnimationFrame(image)};requestAnimationFrame(image);
+        await new Promise((ok)=>setTimeout(ok,6000));
+        vivant=false;map.off('render',rendu);map.jumpTo=j;map.triggerRepaint=r;rendre.forEach((f)=>f());
+        c.etat={bouge:map.isMoving(),transitions:map.style.hasTransitions(),charge:map.loaded(),tuiles:map.areTilesLoaded(),
+          animations:document.getAnimations().filter((a)=>a.playState==='running').map((a)=>(a.effect?.target?.className??'')+':'+(a.animationName??a.transitionProperty??'')).slice(0,12)};
+        c.piles=Object.entries(c.piles).sort((a,b)=>b[1]-a[1]).slice(0,5);
+        return JSON.stringify(c)})()`));
+      const { coeurs, ips } = await coutPendant(10_000);
+      verifier("voiture à l'arrêt", true, `${coeurs.toFixed(2)} cœur(s), ${ips.toFixed(0)} images/s`);
+      verifier("en six secondes", true,
+        `${compte.rendus} rendus de la carte, ${compte.images} images du navigateur, ${compte.jumpTo} jumpTo, ${compte.repaint} triggerRepaint, setData ${JSON.stringify(compte.setData)}`);
+      verifier("état de la carte", true, JSON.stringify(compte.etat));
+      for (const [pile, fois] of compte.piles) verifier(`redemandé ${fois} fois par`, true, pile.slice(0, 400));
+      await arreterGuidage();
+    },
+  },
+
+  {
     id: "mesure-demarrage",
     titre: "Ce que coûte un démarrage à froid, jusqu'à la carte dessinée",
     /**

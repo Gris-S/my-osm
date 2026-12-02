@@ -2585,8 +2585,9 @@ GeoJSON** (demande explicite, 15 octobre 2026), à côté d'OsmAnd — vérifié
 `parseMapLink` savait déjà lire.
 
 - **Trois entrées, un chemin** : un fichier ouvert ou partagé depuis une autre
-  application (`content://`, lu par `MainActivity.asFileIntent` tant que la
-  permission de l'expéditeur vaut, rangé dans le greffon `IncomingFile`, puis
+  application (`content://` : `MainActivity.asFileIntent` en lance la lecture
+  tant que la permission de l'expéditeur vaut, **hors du fil principal**, par
+  le greffon `IncomingFile` dont `take` attend la fin sur le même fil, puis
   `myosm-file:?name=…` qui suit les liens), « Ouvrir un fichier » du menu
   burger (`<input type="file">`), et le glisser-déposer sur la carte (version
   Docker). Tous aboutissent à `parseGeoFile`.
@@ -3116,8 +3117,10 @@ Transports** ; carburants et recharge sont **une ligne des calques** qui suit
   date officielle, la date ne décide que s'ils diffèrent (`mergeStations`,
   testé). Codes Pumperly relevés dans sa documentation : B7, E10, E5, E5_98,
   LPG, EV — **pas d'E85** (400) : E85 vient du flux officiel seul.
-- **Le flux officiel n'a pas d'enseigne** : elle vient du commerce des tuiles le
-  plus proche à 150 m (`fuelPoisRef`, relevé dans `refreshPois`). Les
+- **Le flux officiel n'a pas d'enseigne** : elle vient de la station des tuiles
+  la plus proche à 150 m, cherchée dans **tout ce que la carte a déjà lu**
+  (`seenOfType("fuel")`) — pas dans les lieux dessinés : elle manquait dès que
+  « Autres commerces & services » n'était pas cochée. Les
   stations-service, bornes et stations de vélos des tuiles **cèdent leur place**
   aux repères en direct quand ceux-ci sont affichés (filtre par `rawType`).
 - **Repères : des points à toutes les échelles, et des étiquettes par-dessus**
@@ -4323,8 +4326,9 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
   un nom grec, cyrillique ou japonais devenait la chaîne vide, et deux
   stations « vides » passaient pour la même. **Exception voulue** : l'index de
   recherche hors ligne (`services/offline/searchWords.ts`) garde son découpage
-  `a-z0-9`, parce que les zones déjà téléchargées sont rangées ainsi — le
-  changer demande de les réindexer.
+  `a-z0-9` pour tout mot qui porte une lettre latine, parce que les zones déjà
+  téléchargées sont rangées ainsi (« Sacré-Cœur » y est « sacre », « ur ») ;
+  les mots d'un autre alphabet, qui ne donnaient rien, sont pris en entier.
 - **Une panne n'est jamais mise en cache comme une absence.** Overpass qui
   répond 200 avec `remark: "runtime error"` lève (`checked`), tout comme
   Wikidata en `maxlag`, un flux trafic illisible ou la recherche de la zone
@@ -4343,7 +4347,12 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
 - **Carte.** Les crédits se relisent sur `sourcedata` de type `metadata` et sur
   `style.load`, **pas** sur `styledata` : la lecture copie tout le style, et
   `styledata` part à chaque image ajoutée. Les images de lignes ne sont posées
-  que pour les lieux dessinés (`refreshPois`, seul à écrire la source des POI).
+  que pour les lieux dessinés. **`drawPois` est seul à écrire la source des
+  POI, et ne relit pas les tuiles** : l'arrivée des lignes d'un arrêt
+  redessine, rien de plus. Elle repassait par `refreshPois` dans alpha.125 —
+  une lecture complète des tuiles et une requête de plus à chaque arrivée : le
+  fil principal bloqué 2,3 s à chaque démarrage contre 0,9 s (mesure alternée
+  124/125 sur le Pixel 8, « Transports » cochée).
   Les commerces hors tuiles ne se demandent à Overpass que si l'une de leurs
   catégories est cochée (`TILE_GAP_GROUPS`) — jamais en voiture ni avec les
   seuls transports. Le tracé d'une ligne se repose à chaque `style.load`.
@@ -4362,6 +4371,38 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
 - **Mesuré, et laissé** : différer les panneaux (navigation, fiche, itinéraire)
   ne retirerait qu'environ 3 % du JavaScript de démarrage (2 Mo, dont MapLibre
   1,1 Mo) ; ce n'est pas là qu'est le temps de lancement.
+
+### Seconde vague du 2 décembre 2026 (alpha.126) — à ne pas défaire
+
+- **« Afficher tous les … »** : voir « Recherche » plus haut (`chainSites`,
+  ligne de catégorie cherchée par étiquette).
+- **Un incident du calque Trafic se touche** (`showTrafficEvent`) : nature,
+  route, description de la source, en texte seul (`textContent` — le flux est
+  extérieur). Après les commerces, avant le fond de carte.
+- **Arrivé, l'écran est rendu à la veille du téléphone** : deux minutes après
+  l'arrivée en voiture (`PARKING_MS`, le temps de se garer), aussitôt en
+  transports. Gardé allumé, il vidait la batterie tant qu'on n'avait pas fermé
+  le guidage.
+- **Le trajet ou la course en cours est écrit quand l'appli quitte l'écran**
+  (`visibilitychange`), sous un identifiant **fixé au départ** (`newTripId`) :
+  la fiche de fin réécrit la même entrée. Ne pas revenir à un identifiant tiré
+  à la fin — on aurait deux entrées par trajet.
+- **Les caches en mémoire sont bornés par `setCapped`** (`utils/capped.ts`) :
+  dix ne rendaient jamais rien. Un nouveau cache s'en sert.
+- **Un greffon Android se demande par `nativePlugin(nom)`** (`services/native.ts`),
+  une adresse OSM par `addressFromTags`, une distance d'édition par celle de
+  `search/textMatch.ts` (une inversion de deux lettres y vaut une faute).
+- **Les traces du fichier ouvert, des dossiers et de la course** sont posées
+  par `map/traces.ts` (`useTrace`) : c'était trois fois le même effet dans
+  `MapView`, dont un seul reprenait quand le style n'était pas prêt.
+- **`MapView` n'écrit plus de référence pendant le rendu** : les vingt-cinq qui
+  restaient passent par `useLatest`. Elles ne se lisent que dans des rappels et
+  des effets — jamais pendant le rendu, où elles auraient un rendu de retard.
+- **Mesuré, et laissé** : sur les six cycles d'imports que relève madge, quatre
+  ne sont que des imports de types ; le dernier (`offline` ↔ `overpass` ↔
+  `geocode`) ne s'exécute qu'à l'appel et ne casse rien. Les deux calculs de
+  tuiles (`offline/tiles.ts`, `transport/tiles.ts`) restent séparés : l'un
+  rend des entiers, l'autre des fractions bornées en latitude.
 
 ## Contraintes techniques
 

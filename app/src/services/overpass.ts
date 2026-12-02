@@ -226,7 +226,7 @@ export async function searchBrandPlaces(
   // Une catégorie (« boulangerie ») se cherche par son étiquette, pas par son
   // nom : par le nom, on n'obtenait que les commerces appelés « Boulangerie ».
   // L'étiquette vient du dictionnaire ; écrite autrement, elle n'est pas envoyée.
-  const byTag = category && TAG_PART.test(category.key) && TAG_PART.test(category.value) ? category : null;
+  const byTag = category && [category.key, category.value].every((part) => typeof part === "string" && TAG_PART.test(part)) ? category : null;
   const filter = byTag ? `["${byTag.key}"="${byTag.value}"]["name"]` : `["name"~"^${overpassPattern(query.trim())}",i]`;
   const overpassQuery =
     `[out:json][timeout:25];` +
