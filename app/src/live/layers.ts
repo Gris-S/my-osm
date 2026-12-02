@@ -97,7 +97,7 @@ function bikeFeatures(map: MLMap, stations: BikeStation[]): GeoJSON.Feature[] {
 }
 
 /** Le prix le plus bas de la zone pour ce carburant, ou `null`. */
-export function cheapestPrice(stations: FuelStation[], fuel: LiquidFuel): number | null {
+function cheapestPrice(stations: FuelStation[], fuel: LiquidFuel): number | null {
   let best: number | null = null;
   for (const s of stations) {
     const p = s.prices[fuel];

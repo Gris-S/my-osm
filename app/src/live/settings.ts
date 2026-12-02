@@ -68,16 +68,13 @@ const fuel = booleanSetting("osm-local:live-fuel", false);
 const fuelLayer = booleanSetting("osm-local:live-fuel-layer", true);
 
 /** Vélos en libre-service : affichés avec la catégorie Transports, et dans la recherche. */
-export const bikesModeEnabled = bikes.get;
 export const setBikesModeEnabled = bikes.set;
 export const useBikesModeEnabled = bikes.useValue;
 
 /** Carburants et recharge : la ligne des calques, et la recherche. */
-export const fuelModeEnabled = fuel.get;
 export const setFuelModeEnabled = fuel.set;
 export const useFuelModeEnabled = fuel.useValue;
 
-export const fuelLayerOn = fuelLayer.get;
 export const setFuelLayerOn = fuelLayer.set;
 export const useFuelLayerOn = fuelLayer.useValue;
 

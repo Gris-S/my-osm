@@ -91,10 +91,6 @@ export function useOsmContrib(): OsmContribState {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
-export function osmContrib(): OsmContribState {
-  return state;
-}
-
 export function setContribEnabled(enabled: boolean): void {
   update({ enabled });
 }

@@ -74,10 +74,22 @@ export async function radarsAlong(route: CarRoute): Promise<RouteRadar[]> {
 
   const grid = new Map<string, number[]>();
   for (let i = 0; i < route.points.length - 1; i++) {
-    const key = cellKey(route.points[i].lat, route.points[i].lon);
-    const bucket = grid.get(key);
-    if (bucket) bucket.push(i);
-    else grid.set(key, [i]);
+    const from = route.points[i];
+    const to = route.points[i + 1];
+    // Un segment est rangé dans **chaque** cellule qu'il traverse. Rangé à son
+    // seul départ, une ligne droite d'autoroute — deux sommets à des kilomètres
+    // l'un de l'autre — cachait le radar posé plus loin : il n'était pas annoncé.
+    const cells = Math.max(1, Math.ceil(Math.max(Math.abs(to.lat - from.lat), Math.abs(to.lon - from.lon)) / CELL));
+    let previous = "";
+    for (let step = 0; step < cells; step++) {
+      const t = step / cells;
+      const key = cellKey(from.lat + (to.lat - from.lat) * t, from.lon + (to.lon - from.lon) * t);
+      if (key === previous) continue;
+      previous = key;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(i);
+      else grid.set(key, [i]);
+    }
   }
 
   const found: RouteRadar[] = [];

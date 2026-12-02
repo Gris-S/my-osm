@@ -32,7 +32,6 @@ export { useRunModeEnabled } from "./settings";
 // L'historique ne sert qu'à l'ouverture de sa fenêtre : chargé à la demande,
 // il sort du démarrage avec sa carte, sa fiche et son partage en image.
 export const HistoryPanel = lazy(() => import("./HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
-export { requestMotionAccess } from "./useStepCounter";
 export { navText } from "./strings";
 export { useNavDockClearance, useNavBannerBottom, crampedLevel } from "./dockClearance";
 export { useRunSession } from "./running/useRunSession";

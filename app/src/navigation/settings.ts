@@ -200,7 +200,6 @@ const runSummary = booleanSetting("osm-local:run-summary", true);
 const transitStations = booleanSetting("osm-local:transit-stations", true);
 
 /** Le bouton de course apparaît-il sous le burger ? */
-export const runModeEnabled = runMode.get;
 export const setRunModeEnabled = runMode.set;
 export const useRunModeEnabled = runMode.useValue;
 
