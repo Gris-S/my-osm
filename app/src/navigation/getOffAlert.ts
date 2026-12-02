@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { nativePlugin } from "../services/native";
 
 // ---------------------------------------------------------------------------
 // L'alerte de descente, en transports (demande explicite, 15 octobre 2026,
@@ -42,11 +43,7 @@ export interface GetOffStatus {
 const PATTERN = [200, 150, 200, 150, 1000, 600, 200, 150, 200, 150, 1000, 600, 200, 150, 200, 150, 1000];
 
 function plugin(): GetOffAlertPlugin | null {
-  const capacitor = (
-    window as unknown as { Capacitor?: { isPluginAvailable?: (name: string) => boolean; Plugins?: Record<string, unknown> } }
-  ).Capacitor;
-  if (!capacitor?.isPluginAvailable?.("GetOffAlert")) return null;
-  return (capacitor.Plugins?.GetOffAlert as GetOffAlertPlugin | undefined) ?? null;
+  return nativePlugin<GetOffAlertPlugin>("GetOffAlert");
 }
 
 let webTimer = 0;

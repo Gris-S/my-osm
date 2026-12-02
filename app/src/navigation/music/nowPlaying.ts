@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { nativePlugin } from "../../services/native";
 
 // ---------------------------------------------------------------------------
 // La musique en cours, pendant la navigation.
@@ -58,15 +59,8 @@ interface NowPlayingPlugin {
   addListener: (event: "change", listener: (data: unknown) => void) => unknown;
 }
 
-interface CapacitorGlobal {
-  Plugins?: Record<string, unknown>;
-  isPluginAvailable?: (name: string) => boolean;
-}
-
 function plugin(): NowPlayingPlugin | null {
-  const capacitor = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!capacitor?.isPluginAvailable?.("NowPlaying")) return null;
-  return (capacitor.Plugins?.NowPlaying as NowPlayingPlugin | undefined) ?? null;
+  return nativePlugin<NowPlayingPlugin>("NowPlaying");
 }
 
 /** Vrai dans l'application Android, où la fonction existe. */

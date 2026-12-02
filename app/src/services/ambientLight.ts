@@ -25,6 +25,7 @@
 // ---------------------------------------------------------------------------
 
 import { note } from "../navigation/journal";
+import { nativePlugin } from "./native";
 
 export type Brightness = "dark" | "light";
 
@@ -98,16 +99,9 @@ interface AmbientLightPlugin {
   removeAllListeners?: () => unknown;
 }
 
-interface CapacitorGlobal {
-  Plugins?: Record<string, unknown>;
-  isPluginAvailable?: (name: string) => boolean;
-}
-
 /** Le greffon natif, s'il existe (APK), sans dépendre de `@capacitor/core`. */
 function ambientLightPlugin(): AmbientLightPlugin | null {
-  const capacitor = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!capacitor?.isPluginAvailable?.("AmbientLight")) return null;
-  return (capacitor.Plugins?.AmbientLight as AmbientLightPlugin | undefined) ?? null;
+  return nativePlugin<AmbientLightPlugin>("AmbientLight");
 }
 
 /** Vrai si l'application peut espérer un capteur (APK). Le téléphone peut encore ne pas en avoir. */

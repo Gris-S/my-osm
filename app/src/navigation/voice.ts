@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { currentLang } from "../i18n";
 import { inLanguage, navText } from "./strings";
 import { SPOKEN_LANGUAGES } from "./voicePhrases";
+import { nativePlugin } from "../services/native";
 
 // ---------------------------------------------------------------------------
 // La voix du guidage voiture (demande explicite, 13 octobre 2026).
@@ -79,11 +80,7 @@ interface SpeechPlugin {
 }
 
 function plugin(): SpeechPlugin | null {
-  const capacitor = (
-    window as unknown as { Capacitor?: { isPluginAvailable?: (name: string) => boolean; Plugins?: Record<string, unknown> } }
-  ).Capacitor;
-  if (!capacitor?.isPluginAvailable?.("Speech")) return null;
-  return (capacitor.Plugins?.Speech as SpeechPlugin | undefined) ?? null;
+  return nativePlugin<SpeechPlugin>("Speech");
 }
 
 const webSpeech = () => (typeof speechSynthesis === "undefined" ? null : speechSynthesis);

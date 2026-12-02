@@ -3,6 +3,7 @@ import type { Place } from "../types";
 import { geocodeAddress } from "./geocode";
 import { parseGeoFile, type GeoFile } from "./geoFile";
 import { isNavigationLink, parseMapLink, placeFromCandidate, type WebCandidate } from "./webPlace";
+import { nativePlugin } from "./native";
 
 // ---------------------------------------------------------------------------
 // Ce qu'une autre application envoie à MY OSM.
@@ -34,8 +35,7 @@ export const SHARE_URL_PREFIX = "myosm-share:";
 export const FILE_URL_PREFIX = "myosm-file:";
 
 function incomingFilePlugin(): { take(): Promise<{ name?: string; text?: string }> } | null {
-  const capacitor = (window as unknown as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
-  return (capacitor?.Plugins?.IncomingFile as { take(): Promise<{ name?: string; text?: string }> } | undefined) ?? null;
+  return nativePlugin("IncomingFile");
 }
 
 const LINK = /(https?:\/\/|geo:|google\.navigation:)[^\s<>"]+/gi;

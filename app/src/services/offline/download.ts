@@ -33,7 +33,7 @@ import { anySignal } from "../../utils/signals";
 import { currentLang, currentLocale, t } from "../../i18n";
 import { downloadWiki } from "./wiki";
 import type { WikiRef } from "../wikipedia";
-import { politeAnswer } from "../overpass";
+import { addressFromTags, politeAnswer } from "../overpass";
 import { searchWords } from "./searchWords";
 
 export interface Progress {
@@ -237,9 +237,7 @@ function harvest(elements: OverpassElement[], regionId: string) {
     if (lat === undefined || lon === undefined) continue;
 
     const id = `${el.type}/${el.id}`;
-    const address = [tags["addr:housenumber"], tags["addr:street"], tags["addr:postcode"], tags["addr:city"]]
-      .filter(Boolean)
-      .join(" ");
+    const address = addressFromTags(tags);
 
     const hasWiki = !!(tags.wikidata || tags.wikipedia) && !!(tags.tourism || tags.historic || tags.place);
     if (hasWiki) wiki.push({ wikidata: tags.wikidata, wikipedia: tags.wikipedia });

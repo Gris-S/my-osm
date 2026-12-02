@@ -1,7 +1,7 @@
 import type { Place } from "../types";
 import { isTransitStop } from "../services/idfm";
 import { distance as meters } from "../navigation/geo";
-import { normalizeText } from "./textMatch";
+import { editDistance, normalizeText } from "./textMatch";
 
 // ---------------------------------------------------------------------------
 // Les résultats de recherche : ce qu'ils sont, et dans quel ordre.
@@ -230,21 +230,6 @@ function isBusStop(place: Place): boolean {
   return place.rawType === "bus_stop" || place.rawType === "bus_station";
 }
 
-/** Distance d'édition entre deux chaînes (Levenshtein). */
-function editDistance(a: string, b: string): number {
-  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const kept = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = kept;
-    }
-  }
-  return row[b.length];
-}
-
 /** Seuil de ressemblance demandé : 70 %. */
 export const STATION_MATCH = 0.7;
 
@@ -267,7 +252,7 @@ export function looksLikeStation(query: string, name: string): boolean {
   // est précisément ce qu'on ne veut pas.
   if (typed.split(" ").length >= 2 && containsWords(target, typed)) return true;
   const longest = Math.max(typed.length, target.length);
-  return 1 - editDistance(typed, target) / longest >= STATION_MATCH;
+  return 1 - editDistance(typed, target, longest) / longest >= STATION_MATCH;
 }
 
 /**

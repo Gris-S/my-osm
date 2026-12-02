@@ -164,9 +164,7 @@ function elementToPlace(element: OsmElement): Place | null {
   const lat = element.lat ?? element.center?.lat;
   if (!name || lon === undefined || lat === undefined || !element.type || element.id === undefined) return null;
 
-  const address = [tags["addr:housenumber"], tags["addr:street"], tags["addr:postcode"], tags["addr:city"]]
-    .filter(Boolean)
-    .join(" ");
+  const address = addressFromTags(tags);
 
   return {
     id: `${element.type}/${element.id}`,
@@ -186,6 +184,11 @@ export interface BrandSearchResult {
   places: Place[];
   /** Faux si la zone en cachait davantage que ce qu'on a su ramener. */
   complete: boolean;
+}
+
+/** L'adresse d'un lieu, telle que ses étiquettes OSM la donnent ; vide s'il n'en porte pas. */
+export function addressFromTags(tags: Record<string, string>): string {
+  return [tags["addr:housenumber"], tags["addr:street"], tags["addr:postcode"], tags["addr:city"]].filter(Boolean).join(" ");
 }
 
 /** Une catégorie de lieux, telle qu'OSM l'étiquette (`shop=bakery`). */
@@ -376,9 +379,7 @@ export async function fetchTaggedPlaces(
 }
 
 function detailsFromTags(tags: Record<string, string>): PlaceDetails {
-  const address = [tags["addr:housenumber"], tags["addr:street"], tags["addr:postcode"], tags["addr:city"]]
-    .filter(Boolean)
-    .join(" ");
+  const address = addressFromTags(tags);
   return {
     address: address || undefined,
     openingHours: tags.opening_hours,

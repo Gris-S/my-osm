@@ -42,11 +42,23 @@ interface CapacitorHttpPlugin {
 
 interface CapacitorGlobal {
   isNativePlatform?: () => boolean;
+  isPluginAvailable?: (name: string) => boolean;
   Plugins?: Record<string, unknown>;
 }
 
 function capacitor(): CapacitorGlobal | undefined {
   return (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
+}
+
+/**
+ * Un greffon natif de l'application (`apk/android`), `null` dans un navigateur
+ * ou s'il n'est pas enregistré. Sans dépendre de `@capacitor/core`. Six copies
+ * de ces trois lignes vivaient chacune dans son module.
+ */
+export function nativePlugin<T>(name: string): T | null {
+  const bridge = capacitor();
+  if (!bridge?.isPluginAvailable?.(name)) return null;
+  return (bridge.Plugins?.[name] as T | undefined) ?? null;
 }
 
 /** Vrai dans l'application Android, faux dans un navigateur. */

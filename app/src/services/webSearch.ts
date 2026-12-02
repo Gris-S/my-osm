@@ -13,6 +13,7 @@ import {
   type WebCandidate,
   type WebPageData,
 } from "./webPlace";
+import { nativePlugin } from "./native";
 
 // ---------------------------------------------------------------------------
 // Chercher sur le web ce que la carte ne connaît pas.
@@ -56,15 +57,8 @@ interface WebSearchPlugin {
   addListener: (event: string, listener: (data: unknown) => void) => unknown;
 }
 
-interface CapacitorGlobal {
-  Plugins?: Record<string, unknown>;
-  isPluginAvailable?: (name: string) => boolean;
-}
-
 function plugin(): WebSearchPlugin | null {
-  const capacitor = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!capacitor?.isPluginAvailable?.("WebSearch")) return null;
-  return (capacitor.Plugins?.WebSearch as WebSearchPlugin | undefined) ?? null;
+  return nativePlugin<WebSearchPlugin>("WebSearch");
 }
 
 /**
