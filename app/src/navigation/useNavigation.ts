@@ -4,7 +4,7 @@ import { getNavRoute, type NavMode, type NavRoute } from "./route";
 import { cyclewaySegments, getBikeProposals, proposalDetail, useCycleways, type BikeProposal } from "./bikeChoice";
 import { bubbleAnchors } from "./car/proposals";
 import { durationLabel } from "./car/carLabels";
-import { computeProgress, pathUpTo, rerouteRetryDelayMs, OFF_ROUTE_FIXES, OFF_ROUTE_METERS, REROUTE_MIN_GAP_MS, type NavProgress } from "./progress";
+import { computeProgress, pathUpTo, rerouteRetryDelayMs, targetsAhead, OFF_ROUTE_FIXES, OFF_ROUTE_METERS, REROUTE_MIN_GAP_MS, type NavProgress } from "./progress";
 import type { CarTraffic, TrafficSegment } from "./car/carTraffic";
 import { useNavPosition, type NavFix } from "./useNavPosition";
 import { useSimulatedPosition } from "./simulate";
@@ -300,6 +300,13 @@ interface Request {
   /** Vrai quand la demande fait suite à un écart, et non à un départ. */
   reroute: boolean;
   /**
+   * Ce que le trajet abandonné laisse derrière lui (tracé, mètres, temps
+   * annoncé). Retenu **si le recalcul aboutit** : posé dès la demande, chaque
+   * recalcul raté rajoutait toute la portion faite — 2 km marchés et cinq
+   * échecs sans réseau donnaient 12 km à l'historique.
+   */
+  covered?: Covered;
+  /**
    * Guidage sur une trace (`trackRoute.ts`) : la trace qui reste, et ses
    * consignes. Le moteur ne calcule alors que l'approche, de `points[0]` au
    * début de la trace.
@@ -558,6 +565,8 @@ export function useNavigation(): NavSession {
     computed
       .then((next) => {
         if (cancelled) return;
+        if (request.covered) coveredRef.current = request.covered;
+        if (request.reroute && !request.track) targetsRef.current = request.points.slice(1);
         setRoute(next);
         setProgress(null);
         setStatus("running");
@@ -606,6 +615,10 @@ export function useNavigation(): NavSession {
       // s'exécuter deux fois si le bouton « Terminer » est pressé au même
       // moment.
       progressRef.current = next;
+      // `finish` lit l'état dans la ref, qui n'est réécrite qu'après le rendu :
+      // sans cette ligne il lisait encore « running », et chaque arrivée
+      // s'enregistrait et s'annonçait comme un trajet interrompu.
+      statusRef.current = "arrived";
       finish();
       return;
     }
@@ -633,27 +646,28 @@ export function useNavigation(): NavSession {
         if (track) {
           const rest = trackJoinedRef.current ? trackFrom(track.points, fix) : track.points;
           trackRef.current = { ...track, points: rest };
-          coveredRef.current = merge(coveredRef.current, route, next);
           setRequest({
             points: [{ lon: fix.lon, lat: fix.lat }, rest[rest.length - 1]],
             mode: modeRef.current,
             profile: route.profile,
             reroute: true,
             track: trackRef.current,
+            covered: merge(coveredRef.current, route, next),
           });
           return;
         }
-        const remaining = targetsAhead(route, next, targetsRef.current);
-        targetsRef.current = remaining;
         // Le trajet qu'on abandonne laisse derrière lui ce qu'on en a fait :
         // sa portion de tracé, ses mètres et le temps qu'il annonçait pour eux.
         // Le nouveau repartira de zéro, et l'historique additionnera les deux.
-        coveredRef.current = merge(coveredRef.current, route, next);
+        // Rien n'est retenu ici : un recalcul raté laisse l'ancien trajet en
+        // place, et la tentative suivante recompterait les mêmes étapes
+        // franchies sur une liste déjà raccourcie — l'étape suivante sautait.
         setRequest({
-          points: [{ lon: fix.lon, lat: fix.lat }, ...remaining],
+          points: [{ lon: fix.lon, lat: fix.lat }, ...targetsAhead(route, next, targetsRef.current)],
           mode: modeRef.current,
           profile: route.profile,
           reroute: true,
+          covered: merge(coveredRef.current, route, next),
         });
       }
     } else {
@@ -934,20 +948,4 @@ async function addProfile(trip: Trip, publish: (update: (t: Trip | null) => Trip
   // La fiche a pu être refermée entre-temps : on ne réveille pas un résumé
   // qui n'est plus le bon.
   publish((current) => (current && current.id === trip.id ? enriched : current));
-}
-
-/**
- * Les points encore à atteindre, une fois retirées les étapes déjà franchies.
- *
- * Elles se reconnaissent aux arrivées intermédiaires du trajet en cours : leur
- * ordre est celui de la liste passée au départ, et un recalcul repart de ce
- * qu'il en reste.
- */
-function targetsAhead(route: NavRoute, progress: NavProgress, targets: LonLat[]): LonLat[] {
-  const passed = route.steps.filter(
-    (step) => step.maneuver.waypoint !== null && step.atMeters <= progress.traveledMeters
-  ).length;
-  // L'arrivée reste dans la liste quoi qu'il arrive : sans elle, il n'y aurait
-  // plus rien à calculer.
-  return targets.slice(Math.min(passed, targets.length - 1));
 }

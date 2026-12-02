@@ -638,7 +638,10 @@ export function useTransitNavigation(): TransitNavSession {
     if (!active) return null;
     const box = frameFor(leg?.geometry?.coordinates, current?.coord);
     return {
-      position: fix ? { lon: fix.lon, lat: fix.lat } : null,
+      // `useNavPosition` garde le dernier relevé quand le signal se perd : sans
+      // l'âge, la flèche restait à l'entrée de la station pendant tout le
+      // trajet en métro, et la branche de la carte qui la retire ne servait jamais.
+      position: fix && rideFixFresh ? { lon: fix.lon, lat: fix.lat } : null,
       heading: lastHeadingRef.current,
       camera: null,
       // Le trajet a été retenu dans le panneau : il n'y a plus rien à comparer.
@@ -651,7 +654,7 @@ export function useTransitNavigation(): TransitNavSession {
     // chaque battement d'horloge relancerait l'animation de la carte toutes les
     // secondes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, index, journey?.id, fix]);
+  }, [active, index, journey?.id, fix, rideFixFresh]);
 
   return {
     active,

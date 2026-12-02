@@ -302,3 +302,23 @@ export function rerouteRetryDelayMs(failures: number): number {
  * c'est sa raison d'être.
  */
 export const REROUTE_MIN_GAP_MS = 30_000;
+
+/**
+ * Les points encore à atteindre, une fois retirées les étapes déjà franchies.
+ *
+ * Elles se reconnaissent aux arrivées intermédiaires du trajet en cours : leur
+ * ordre est celui de la liste passée au départ, et un recalcul repart de ce
+ * qu'il en reste. À pied, à vélo et en voiture : la même règle.
+ */
+export function targetsAhead(
+  route: { steps: readonly { maneuver: { waypoint: unknown }; atMeters: number }[] },
+  progress: { traveledMeters: number },
+  targets: LonLat[],
+): LonLat[] {
+  const passed = route.steps.filter(
+    (step) => step.maneuver.waypoint !== null && step.atMeters <= progress.traveledMeters
+  ).length;
+  // L'arrivée reste dans la liste quoi qu'il arrive : sans elle, il n'y aurait
+  // plus rien à calculer.
+  return targets.slice(Math.min(passed, targets.length - 1));
+}

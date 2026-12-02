@@ -8,7 +8,7 @@ import { useWakeLock } from "../useWakeLock";
 import type { NavChoice, NavMapState } from "../useNavigation";
 import { getCarRoutes, hasLiveEngine, type CarRoute } from "./carRoute";
 import { CAR_OFF_ROUTE_FIXES, bearingAround, computeCarProgress, isOffRoute, pointAtMeters, type CarProgress } from "./carProgress";
-import { rerouteRetryDelayMs, REROUTE_MIN_GAP_MS } from "../progress";
+import { rerouteRetryDelayMs, targetsAhead, REROUTE_MIN_GAP_MS } from "../progress";
 import { bubbleAnchors, getCarProposals, type CarProposal, type ProposalId } from "./proposals";
 import { useSimulatedDriver } from "./carSimulate";
 import { INCIDENT_LABEL, trafficOverlay, trafficSegments, trafficSpans, type CarTraffic, type TrafficIncident, type TrafficSpan } from "./carTraffic";
@@ -276,6 +276,8 @@ export function useCarNavigation(): CarNavSession {
 
   // Les points encore à atteindre : un recalcul repart de là, jamais du départ.
   const targetsRef = useRef<LonLat[]>([]);
+  /** La demande de propositions en cours, annulée par la suivante et par l'arrêt. */
+  const chooseAbortRef = useRef<AbortController | null>(null);
   // Le choix de péage, retenu pour tous les recalculs de la session.
   const avoidTollsRef = useRef(false);
   const indexRef = useRef(0);
@@ -358,7 +360,9 @@ export function useCarNavigation(): CarNavSession {
     radarFromRef.current = 0;
     announcedRef.current = -1;
 
+    chooseAbortRef.current?.abort();
     const controller = new AbortController();
+    chooseAbortRef.current = controller;
     getCarProposals(points, controller.signal)
       .then((found) => {
         if (controller.signal.aborted) return;
@@ -417,6 +421,7 @@ export function useCarNavigation(): CarNavSession {
 
   const stop = useCallback(() => {
     note("car.stop", { tiles: { ...offlineTileStats } });
+    chooseAbortRef.current?.abort();
     setActive(false);
     setStatus("idle");
     setProposals(null);
@@ -449,6 +454,7 @@ export function useCarNavigation(): CarNavSession {
     })
       .then(([next]) => {
         if (cancelled || !next) return;
+        if (request.reroute) targetsRef.current = request.points.slice(1);
         note("car.route", {
           reroute: request.reroute,
           km: next.distanceMeters / 1000,
@@ -603,10 +609,11 @@ export function useCarNavigation(): CarNavSession {
       note("car.reroute", { reason, ecart: next.offsetMeters, cap: travelHeading(), fait: next.traveledMeters });
       offRouteRef.current = 0;
       wrongWayRef.current = NO_STREAK;
-      const remaining = targetsAhead(route, next, targetsRef.current);
-      targetsRef.current = remaining;
+      // Les étapes restantes ne sont retenues que si le recalcul aboutit (voir
+      // le calcul) : après un échec, les recompter sur une liste déjà
+      // raccourcie faisait sauter l'étape suivante.
       setRequest({
-        points: [{ lon: fix.lon, lat: fix.lat }, ...remaining],
+        points: [{ lon: fix.lon, lat: fix.lat }, ...targetsAhead(route, next, targetsRef.current)],
         avoidTolls: avoidTollsRef.current,
         reroute: true,
         // Le sens où l'on roule : sans lui, le moteur repart volontiers par un
@@ -816,7 +823,10 @@ export function useCarNavigation(): CarNavSession {
       // trajet se calcule d'où l'on est. Le projeté ne sert que faute de relevé.
       const here = fixRef.current;
       const from = here ? { lon: here.lon, lat: here.lat } : { lon: where.snapped.lon, lat: where.snapped.lat };
-      const points = [from, ...targetsRef.current];
+      // Sans les étapes déjà franchies : `targetsRef` n'est raccourci que par
+      // un recalcul, et les deux demandes repassaient sinon par une étape faite.
+      const targets = targetsAhead(current, where, targetsRef.current);
+      const points = [from, ...targets];
       const heading = travelHeading();
 
       void Promise.all([
@@ -841,11 +851,14 @@ export function useCarNavigation(): CarNavSession {
         }),
       ])
         .then(([[pinned], [candidate]]) => {
-          if (controller.signal.aborted || !pinned || !candidate) return;
+          // Un recalcul a pu aboutir entre la demande et la réponse : celle-ci
+          // décrit alors un trajet qu'on ne suit plus.
+          if (controller.signal.aborted || !pinned || !candidate || routeRef.current !== current) return;
 
           const gain = pinned.durationSeconds - candidate.durationSeconds;
           note("car.reevaluate", { gain, adopted: gain >= TRAFFIC_GAIN_SECONDS, traffic: pinned.traffic.length });
           if (gain >= TRAFFIC_GAIN_SECONDS) {
+            targetsRef.current = targets;
             setRoute(candidate);
             setProgress(null);
             indexRef.current = 0;
@@ -1119,14 +1132,6 @@ export function useCarNavigation(): CarNavSession {
     simulating,
     toggleSimulation: useCallback(() => setSimulating((current) => !current), []),
   };
-}
-
-/** Les points encore à atteindre, une fois retirées les étapes franchies. */
-function targetsAhead(route: CarRoute, progress: CarProgress, targets: LonLat[]): LonLat[] {
-  const passed = route.steps.filter(
-    (step) => step.maneuver.waypoint !== null && step.atMeters <= progress.traveledMeters
-  ).length;
-  return targets.slice(Math.min(passed, targets.length - 1));
 }
 
 /** Ce que le suivi de position rend, réexporté pour le panneau. */

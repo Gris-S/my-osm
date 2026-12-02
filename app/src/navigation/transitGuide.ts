@@ -58,6 +58,8 @@ export const WALK_STRAY_METERS = 120;
 export const RIDE_STRAY_METERS = 400;
 
 const paths = new WeakMap<TransitLeg, Path | null>();
+/** Où tombe chaque arrêt le long du tracé de son tronçon (voir `linePosition`). */
+const stopMeasures = new WeakMap<TransitLeg, number[]>();
 
 /** Le tracé d'une étape, prêt pour la projection ; `null` si la source n'en donne pas. */
 function pathOf(leg: TransitLeg | undefined): Path | null {
@@ -187,12 +189,19 @@ export function ridePosition(
  * l'horaire se trompait de train.
  */
 export function linePosition(leg: TransitLeg | undefined, here: LonLat, tolerance = LINE_METERS): number | null {
-  const stops = leg?.stops;
+  if (!leg) return null;
+  const stops = leg.stops;
   const path = pathOf(leg);
   if (!stops || stops.length < 2 || !path) return null;
   const match = locateOnPath(path, here);
   if (match.offset > tolerance) return null;
-  const measures = stops.map((stop) => locateOnPath(path, stop).measure);
+  // Une fois par tronçon : projeter chaque arrêt à chaque relevé, deux à trois
+  // fois par seconde, relisait tout le tracé pour un résultat qui ne dépend que de lui.
+  let measures = stopMeasures.get(leg);
+  if (!measures) {
+    measures = stops.map((stop) => locateOnPath(path, stop).measure);
+    stopMeasures.set(leg, measures);
+  }
   for (let i = 0; i < stops.length - 1; i++) {
     const span = measures[i + 1] - measures[i];
     if (match.measure < measures[i + 1] && span > 0) return i + Math.max(0, (match.measure - measures[i]) / span);

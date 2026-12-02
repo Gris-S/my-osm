@@ -217,10 +217,21 @@ async function loadTile(key: string, signal?: AbortSignal): Promise<Uint8Clamped
 
   const [z, x, y] = key.split("/");
   const url = CONFIG.TERRAIN_TILE_URL.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  let blob: Blob;
   try {
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(String(res.status));
-    const bitmap = await createImageBitmap(await res.blob());
+    blob = await res.blob();
+  } catch (error) {
+    if (signal?.aborted) throw new Error("aborted");
+    // Le serveur a répondu « pas de tuile » (en mer, hors couverture) : on le
+    // retient. Une panne de réseau, non — retenue, elle laissait le profil en
+    // erreur et le trajet sans dénivelé jusqu'au redémarrage, réseau revenu.
+    if (error instanceof Error && /^\d+$/.test(error.message)) tileCache.set(key, null);
+    return null;
+  }
+  try {
+    const bitmap = await createImageBitmap(blob);
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;

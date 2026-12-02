@@ -39,8 +39,10 @@ export function TransitNavigationPanel({ session }: { session: TransitNavSession
   const stationList = useTransitStationsEnabled();
   // Réduit : la carte en grand, la musique et les commandes restent (voir `transitPanel.ts`).
   const collapsed = useTransitPanelCollapsed();
-  // Chaque navigation repart le panneau ouvert.
-  useEffect(() => setTransitPanelCollapsed(false), [session.journey]);
+  // Chaque navigation repart le panneau ouvert. Sur `active`, pas sur le
+  // trajet : celui-ci change d'identité à chaque recalage d'horaire (jusqu'à
+  // deux fois par minute dans un train), et le panneau réduit se rouvrait seul.
+  useEffect(() => setTransitPanelCollapsed(false), [session.active]);
   const swipe = useRef<{ y: number; swiped: boolean }>({ y: 0, swiped: false });
 
   if (!session.active || !current) return null;

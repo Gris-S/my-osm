@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LonLat } from "../types";
+import { useLatest } from "../hooks/useLatest";
 import { fetchBikeOptions, fetchCycleways, type BikeProfile, type CyclewayStretch } from "../services/bikeRouting";
 import { getNavRoute, type NavRoute } from "./route";
 import { navText } from "./strings";
@@ -62,18 +63,30 @@ export function cyclewaySegments(stretch: CyclewayStretch | undefined): TrafficS
 export function useCycleways(routes: NavRoute[]): Map<NavRoute, CyclewayStretch> {
   const [found, setFound] = useState<Map<NavRoute, CyclewayStretch>>(() => new Map());
   const asked = useRef(new WeakSet<NavRoute>());
+  const shownRef = useLatest(routes);
 
   useEffect(() => {
     for (const route of routes) {
       if (asked.current.has(route)) continue;
       asked.current.add(route);
       fetchCycleways(route.points.map((p) => [p.lon, p.lat]))
-        .then((stretch) => setFound((current) => new Map(current).set(route, stretch)))
+        .then((stretch) =>
+          setFound((current) => {
+            // Seulement les tracés encore affichés : chaque proposition et
+            // chaque recalcul en ajoutait un, gardé jusqu'au redémarrage.
+            const next = new Map<NavRoute, CyclewayStretch>();
+            for (const shown of shownRef.current) {
+              const known = shown === route ? stretch : current.get(shown);
+              if (known) next.set(shown, known);
+            }
+            return next;
+          }),
+        )
         .catch(() => {
           /* pas de vert : le tracé reste bleu, ce qui n'est faux nulle part */
         });
     }
-  }, [routes]);
+  }, [routes, shownRef]);
 
   return found;
 }

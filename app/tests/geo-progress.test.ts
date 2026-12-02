@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bearing, distance, interpolate, projectOnSegment } from "../src/navigation/geo";
-import { locateOnPath, OFF_ROUTE_METERS, SAME_PLACE_METERS, type Path } from "../src/navigation/progress";
+import { locateOnPath, targetsAhead, OFF_ROUTE_METERS, SAME_PLACE_METERS, type Path } from "../src/navigation/progress";
 import { bearingAround, computeCarProgress, isOffRoute, pointAtMeters } from "../src/navigation/car/carProgress";
 import type { CarRoute } from "../src/navigation/car/carRoute";
 
@@ -172,5 +172,38 @@ describe("locateOnPath — un tracé qui repasse au même endroit", () => {
       expect(found.measure, `à ${x} m`).toBeCloseTo(x, 0);
       from = found.index;
     }
+  });
+});
+
+describe("targetsAhead — les étapes qui restent après un écart", () => {
+  const W1 = { lon: 2.31, lat: 48.85 };
+  const W2 = { lon: 2.32, lat: 48.85 };
+  const B = { lon: 2.33, lat: 48.85 };
+  // A → W1 (1 000 m) → W2 (2 000 m) → B
+  const route = {
+    steps: [
+      { maneuver: { waypoint: null }, atMeters: 0 },
+      { maneuver: { waypoint: 0 }, atMeters: 1000 },
+      { maneuver: { waypoint: 1 }, atMeters: 2000 },
+    ],
+  };
+
+  it("retire les étapes franchies, et elles seules", () => {
+    expect(targetsAhead(route, { traveledMeters: 500 }, [W1, W2, B])).toEqual([W1, W2, B]);
+    expect(targetsAhead(route, { traveledMeters: 1500 }, [W1, W2, B])).toEqual([W2, B]);
+  });
+
+  it("garde toujours l'arrivée", () => {
+    expect(targetsAhead(route, { traveledMeters: 5000 }, [B])).toEqual([B]);
+  });
+
+  // Le défaut du 2 décembre 2026 : la liste raccourcie était retenue dès la
+  // demande. Un recalcul raté laissait l'ancien trajet, et la tentative suivante
+  // recomptait W1 sur [W2, B] — W2 sautait. La liste ne se retient qu'au succès,
+  // et la même question posée deux fois rend donc deux fois la même réponse.
+  it("rend la même liste à chaque tentative tant que le trajet n'a pas changé", () => {
+    const targets = [W1, W2, B];
+    const first = targetsAhead(route, { traveledMeters: 1500 }, targets);
+    expect(targetsAhead(route, { traveledMeters: 1600 }, targets)).toEqual(first);
   });
 });
