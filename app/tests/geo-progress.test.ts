@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bearing, distance, interpolate, projectOnSegment } from "../src/navigation/geo";
 import { locateOnPath, targetsAhead, OFF_ROUTE_METERS, SAME_PLACE_METERS, type Path } from "../src/navigation/progress";
-import { bearingAround, computeCarProgress, isOffRoute, pointAtMeters } from "../src/navigation/car/carProgress";
+import { bearingAround, computeCarProgress, isOffRoute } from "../src/navigation/car/carProgress";
+import { pointAtMeters } from "../src/navigation/geo";
 import type { CarRoute } from "../src/navigation/car/carRoute";
 
 /** Un tracé à partir de points, avec ses distances cumulées. */

@@ -1,6 +1,6 @@
 import type { LonLat } from "../types";
 import type { GeoFilePoint } from "../services/geoFile";
-import { distance } from "./geo";
+import { bearing, distance, pointAtMeters } from "./geo";
 import { locateOnPath, type Path } from "./progress";
 import type { NavMode, NavRoute, NavStep } from "./route";
 
@@ -41,15 +41,6 @@ function modifierOf(text: string): string | undefined {
   return sharp ? `sharp ${side}` : slight ? `slight ${side}` : side;
 }
 
-function bearing(from: LonLat, to: LonLat): number {
-  const rad = Math.PI / 180;
-  const y = Math.sin((to.lon - from.lon) * rad) * Math.cos(to.lat * rad);
-  const x =
-    Math.cos(from.lat * rad) * Math.sin(to.lat * rad) -
-    Math.sin(from.lat * rad) * Math.cos(to.lat * rad) * Math.cos((to.lon - from.lon) * rad);
-  return (Math.atan2(y, x) / rad + 360) % 360;
-}
-
 function pathOf(points: LonLat[]): Path {
   const kept: LonLat[] = [];
   const measures: number[] = [];
@@ -64,22 +55,6 @@ function pathOf(points: LonLat[]): Path {
   return { points: kept, measures };
 }
 
-/** Le point de la trace à `meters` du début. */
-function pointAt(path: Path, meters: number): LonLat {
-  const { points, measures } = path;
-  for (let i = 1; i < points.length; i++) {
-    if (measures[i] >= meters) {
-      const span = measures[i] - measures[i - 1];
-      const share = span > 0 ? (meters - measures[i - 1]) / span : 0;
-      return {
-        lon: points[i - 1].lon + (points[i].lon - points[i - 1].lon) * share,
-        lat: points[i - 1].lat + (points[i].lat - points[i - 1].lat) * share,
-      };
-    }
-  }
-  return points[points.length - 1];
-}
-
 /** Les virages de la trace, faute de consignes : cap pris vingt mètres avant et après chaque sommet. */
 function turnsOf(path: Path): { atMeters: number; modifier: string }[] {
   const turns: { atMeters: number; modifier: string }[] = [];
@@ -88,8 +63,8 @@ function turnsOf(path: Path): { atMeters: number; modifier: string }[] {
   for (let i = 1; i < path.points.length - 1; i++) {
     const at = path.measures[i];
     if (at < 20 || at > total - 20 || at - lastAt < 30) continue;
-    const before = bearing(pointAt(path, at - 20), path.points[i]);
-    const after = bearing(path.points[i], pointAt(path, at + 20));
+    const before = bearing(pointAtMeters(path, at - 20), path.points[i]);
+    const after = bearing(path.points[i], pointAtMeters(path, at + 20));
     const delta = ((after - before + 540) % 360) - 180;
     const size = Math.abs(delta);
     if (size < TURN_DEGREES) continue;
@@ -142,7 +117,7 @@ export function trackNavRoute(track: LonLat[], guidance: GeoFilePoint[], mode: N
       atMeters: offset + stop.atMeters,
       distanceMeters: stretch,
       durationSeconds: stretch / speed,
-      location: pointAt(path, stop.atMeters),
+      location: pointAtMeters(path, stop.atMeters),
     });
   });
 

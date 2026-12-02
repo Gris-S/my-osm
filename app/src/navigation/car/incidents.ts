@@ -4,7 +4,7 @@ import { rescuedFetch } from "../../services/native";
 import { navText } from "../strings";
 import { locateOnPath } from "../progress";
 import type { CarRoute } from "./carRoute";
-import type { IncidentKind, TrafficIncident } from "./carTraffic";
+import { INCIDENT_LABEL, type IncidentKind, type TrafficIncident } from "./carTraffic";
 
 // ---------------------------------------------------------------------------
 // Les incidents **sans bouchon** sur le parcours : accident, véhicule en panne,
@@ -38,14 +38,6 @@ const MAX_BBOX_KM2 = 10_000;
  * bouchons, travaux et fermetures viennent déjà de l'itinéraire lui-même.
  */
 const KINDS: Record<number, IncidentKind> = { 1: "accident", 3: "incident", 14: "breakdown" };
-
-const LABELS = {
-  accident: "car.incident.accident",
-  incident: "car.incident.other",
-  breakdown: "car.incident.breakdown",
-  roadworks: "car.incident.roadworks",
-  closure: "car.incident.closure",
-} as const;
 
 type Bbox = [number, number, number, number];
 
@@ -101,7 +93,7 @@ export function readIncidents(
     if (!kind || !point) continue;
     const match = locateOnPath(route, point);
     if (match.offset > ON_ROUTE_METERS || match.measure < fromMeters) continue;
-    found.push({ lon: point.lon, lat: point.lat, kind, label: navText(LABELS[kind]) });
+    found.push({ lon: point.lon, lat: point.lat, kind, label: navText(INCIDENT_LABEL[kind]) });
   }
   return found;
 }

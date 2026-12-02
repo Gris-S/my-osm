@@ -83,3 +83,20 @@ export function projectOnSegment(p: LonLat, a: LonLat, b: LonLat): Projection {
 export function interpolate(a: LonLat, b: LonLat, t: number): LonLat {
   return { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t };
 }
+
+/** Le point du tracé à `meters` du départ, interpolé entre deux sommets. */
+export function pointAtMeters(route: { points: LonLat[]; measures: number[] }, meters: number): LonLat {
+  const { points, measures } = route;
+  const last = points.length - 1;
+  if (last <= 0 || meters <= 0) return points[0];
+  if (meters >= measures[last]) return points[last];
+  let low = 0;
+  let high = last;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (measures[middle] <= meters) low = middle;
+    else high = middle;
+  }
+  const span = measures[high] - measures[low];
+  return interpolate(points[low], points[high], span > 0 ? (meters - measures[low]) / span : 0);
+}

@@ -688,8 +688,9 @@ export function useTransitNavigation(): TransitNavSession {
 
 const NO_STOPS: TransitStop[] = [];
 
-function exitLabel(exit: StationExit): string {
-  return exit.number ? navText("transit.exit", { number: exit.number, name: exit.name }) : navText("transit.exitUnnumbered", { name: exit.name });
+/** « Sortie 3 · Rue de Rivoli ». `nav` : le traducteur du panneau, qui suit la langue de l'écran. */
+export function exitLabel(exit: StationExit, nav: typeof navText = navText): string {
+  return exit.number ? nav("transit.exit", { number: exit.number, name: exit.name }) : nav("transit.exitUnnumbered", { name: exit.name });
 }
 
 function clamp(value: number, low: number, high: number): number {

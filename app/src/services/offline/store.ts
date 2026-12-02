@@ -323,7 +323,10 @@ export async function putSearchEntries(items: SearchEntry[]): Promise<void> {
 }
 
 /**
- * Recherche par préfixe sur le premier mot, puis filtrage sur les suivants.
+ * Recherche par préfixe sur **le mot le plus long**, puis filtrage sur les
+ * autres. Le plus long est le plus rare : conduite par le premier, « rue de
+ * rivoli » lisait une à une les milliers de voies qui portent « rue », avec
+ * tous leurs numéros, à chaque frappe — pour les mêmes résultats.
  *
  * L'index `terms` est parcouru sur une plage bornée (`préfixe` →
  * `préfixe￿`), ce qui évite de lire tout le magasin : sur une zone de la
@@ -332,7 +335,8 @@ export async function putSearchEntries(items: SearchEntry[]): Promise<void> {
  */
 export async function searchEntries(words: string[], limit: number): Promise<SearchEntry[]> {
   if (!words.length) return [];
-  const [first, ...rest] = words;
+  const first = words.reduce((longest, word) => (word.length > longest.length ? word : longest));
+  const rest = words.filter((word) => word !== first);
   const t = await tx(["search"], "readonly");
   const index = t.objectStore("search").index("terms");
   const range = IDBKeyRange.bound(first, first + "￿", false, false);

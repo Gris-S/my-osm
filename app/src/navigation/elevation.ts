@@ -1,14 +1,7 @@
 import { CONFIG } from "../config";
 import type { LonLat } from "../types";
-import { distance as haversine, interpolate } from "./geo";
+import { distance as haversine, pointAtMeters } from "./geo";
 import type { NavRoute } from "./route";
-
-/** Ce dont le relevé a besoin d'un tracé : ses points et leurs distances. */
-interface Path {
-  points: LonLat[];
-  measures: number[];
-  distanceMeters: number;
-}
 
 // ---------------------------------------------------------------------------
 // Le profil du dénivelé, lu dans les **tuiles d'altitude déjà utilisées par
@@ -100,7 +93,7 @@ async function sampleAlong(
   for (let i = 0; i < count; i++) {
     const at = (totalMeters * i) / (count - 1);
     distances.push(at);
-    points.push(pointAt(route, at));
+    points.push(pointAtMeters(route, at));
   }
 
   const zoom = pickZoom(points);
@@ -143,23 +136,6 @@ async function sampleAlong(
     minElevation: Math.min(...smoothed),
     maxElevation: Math.max(...smoothed),
   };
-}
-
-/** Le point du tracé à cette distance du départ. */
-function pointAt(route: Path, atMeters: number): LonLat {
-  const { measures, points } = route;
-  if (atMeters <= 0) return points[0];
-  if (atMeters >= route.distanceMeters) return points[points.length - 1];
-  let low = 0;
-  let high = measures.length - 1;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (measures[middle] <= atMeters) low = middle;
-    else high = middle - 1;
-  }
-  const span = measures[low + 1] - measures[low];
-  const t = span > 0 ? (atMeters - measures[low]) / span : 0;
-  return interpolate(points[low], points[low + 1], t);
 }
 
 /**

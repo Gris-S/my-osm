@@ -34,6 +34,7 @@ import { currentLang, currentLocale, t } from "../../i18n";
 import { downloadWiki } from "./wiki";
 import type { WikiRef } from "../wikipedia";
 import { politeAnswer } from "../overpass";
+import { searchWords } from "./searchWords";
 
 export interface Progress {
   phase: "style" | "tiles" | "places" | "wiki" | "addresses" | "done";
@@ -76,18 +77,8 @@ export function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
-
 function termsOf(...parts: (string | undefined)[]): string[] {
-  const words = normalize(parts.filter(Boolean).join(" "))
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1);
-  return [...new Set(words)];
+  return [...new Set(searchWords(parts.filter(Boolean).join(" ")))];
 }
 
 /**

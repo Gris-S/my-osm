@@ -7,7 +7,7 @@ import type { TransitStep } from "./transitSteps";
 import type { TransitLine, TransitStop } from "../transport/journeyView";
 import { setGetOffAlertEnabled, useGetOffAlertEnabled, useTransitStationsEnabled } from "./settings";
 import { formatClock, navPlural, useNav } from "./strings";
-import type { TransitNavSession } from "./useTransitNavigation";
+import { exitLabel, type TransitNavSession } from "./useTransitNavigation";
 import { setTransitPanelCollapsed, useTransitPanelCollapsed } from "./transitPanel";
 
 // ---------------------------------------------------------------------------
@@ -292,22 +292,7 @@ function Instruction({
   connection: TransitLine | null;
 }) {
   const { nav } = useNav();
-  const minutes = Math.max(1, Math.round((step.durationSeconds ?? 0) / 60));
-
-  const title =
-    step.kind === "walk"
-      ? step.place
-        ? nav("transit.walkTo", { minutes, place: step.place })
-        : nav("transit.walk", { minutes })
-      : step.kind === "board"
-        ? step.line?.label
-          ? nav("transit.board", { line: step.line.label, place: step.place })
-          : nav("transit.boardPlain", { place: step.place })
-        : step.kind === "alight"
-          ? nav("transit.alight", { place: step.place })
-          : step.place
-            ? nav("transit.arrivedAt", { place: step.place })
-            : nav("transit.arrived");
+  const title = shortText(step, nav);
 
   // La ligne du dessous répond à « et ensuite ? » : la direction et l'heure de
   // départ avant de monter, ce qui reste à parcourir une fois dedans.
@@ -354,7 +339,7 @@ function Instruction({
         )}
         {/* La sortie n'apparaît que sur une descente, et seulement là où la
             station en déclare une : un arrêt de bus n'en a pas. */}
-        {step.kind === "alight" && exit && <span className="transit-exit">{exitText(exit, nav)}</span>}
+        {step.kind === "alight" && exit && <span className="transit-exit">{exitLabel(exit, nav)}</span>}
         {/* Correspondance sans sortie : la ligne à chercher sur le fléchage. */}
         {step.kind === "alight" && !exit && connection && (
           <span className="transit-exit is-connection">
@@ -381,10 +366,5 @@ function shortText(step: TransitStep, nav: Nav): string {
     default:
       return step.place ? nav("transit.arrivedAt", { place: step.place }) : nav("transit.arrived");
   }
-}
-
-function exitText(exit: StationExit, nav: Nav): string {
-  if (exit.number) return nav("transit.exit", { number: exit.number, name: exit.name });
-  return nav("transit.exitUnnumbered", { name: exit.name });
 }
 

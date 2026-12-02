@@ -246,7 +246,7 @@ function nearest(route: Path, position: LonLat, from: number, whole = false): Pa
  * Recherche dichotomique — la liste est triée par `atMeters`, et elle est
  * relue à chaque relevé.
  */
-function stepAt(route: NavRoute, traveled: number): number {
+export function stepAt(route: { steps: readonly { atMeters: number }[] }, traveled: number): number {
   let low = 0;
   let high = route.steps.length - 1;
   while (low < high) {
@@ -262,13 +262,13 @@ function stepAt(route: NavRoute, traveled: number): number {
  * pris sur le seul segment courant, il sautait d'un dixième de degré à l'autre
  * au moindre décrochage du tracé, et la carte tournait sans raison.
  */
-function bearingAt(route: NavRoute, index: number): number {
+export function bearingAt(route: { points: LonLat[]; measures: number[] }, index: number, span = 30): number {
   const last = route.points.length - 1;
   // Sur le dernier point il n'y a plus rien devant : le cap est celui du
   // segment qu'on vient de parcourir, qui est bien la direction de l'arrivée.
   if (index >= last) return last > 0 ? bearing(route.points[last - 1], route.points[last]) : 0;
 
-  const target = route.measures[index] + 30;
+  const target = route.measures[index] + span;
   let ahead = index;
   while (ahead < last && route.measures[ahead] < target) ahead++;
   if (ahead === index) ahead = index + 1;

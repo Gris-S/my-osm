@@ -1,7 +1,7 @@
 import { tilesForZoom, type Tile } from "../../services/offline/tiles";
 import { tileStoredInZone } from "../../services/offline/nativeTiles";
 import { note } from "../journal";
-import { pointAtMeters } from "./carProgress";
+import { pointAtMeters } from "../geo";
 import type { CarRoute } from "./carRoute";
 
 // ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ export function tilesAhead(route: Path, fromMeters: number, toMeters: number): T
   const out: Tile[] = [];
   for (let meters = Math.max(0, fromMeters); ; meters += SAMPLE_METERS) {
     const at = Math.min(meters, last);
-    const point = pointAtMeters(route as CarRoute, at);
+    const point = pointAtMeters(route, at);
     for (const { z, margin } of LEVELS) {
       const dLat = margin / 110_574;
       const dLon = margin / (111_320 * Math.max(0.1, Math.cos((point.lat * Math.PI) / 180)));

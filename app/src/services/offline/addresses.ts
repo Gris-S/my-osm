@@ -24,6 +24,7 @@ import { CONFIG } from "../../config";
 import { putSearchEntries, type SearchEntry } from "./store";
 import type { Bbox, Footprint } from "./tiles";
 import { areaContains } from "./area";
+import { fold, searchWords } from "./searchWords";
 
 /** Une adresse d'une voie : son numéro et sa position. */
 export interface HouseNumber {
@@ -43,21 +44,8 @@ interface AddressFeature {
   geometry?: { coordinates?: [number, number] } | null;
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
-
 function termsOf(text: string): string[] {
-  return [
-    ...new Set(
-      normalize(text)
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length > 1),
-    ),
-  ];
+  return [...new Set(searchWords(text))];
 }
 
 /**
@@ -152,7 +140,7 @@ export async function downloadAddresses(
       if (!coords || !street) continue;
       if (area && !areaContains(area, coords[0], coords[1])) continue;
       const city = f.properties.nom_com ?? f.properties.insee_com ?? "";
-      const key = `${normalize(street)}|${city}`;
+      const key = `${fold(street)}|${city}`;
       let entry = streets.get(key);
       if (!entry) {
         entry = { street, city, numbers: [] };

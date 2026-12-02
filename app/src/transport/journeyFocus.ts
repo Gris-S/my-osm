@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { LonLat } from "../types";
 import type { TransitJourney } from "./journeyView";
+import { distance } from "../navigation/geo";
 
 // ---------------------------------------------------------------------------
 // Le trajet en transports qu'on suit — ou qu'on vient de retenir dans le
@@ -40,19 +41,12 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** Écart approché en mètres : il ne s'agit que de reconnaître un arrêt à deux cents mètres près. */
-function meters(a: LonLat, b: LonLat): number {
-  const x = (b.lon - a.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
-  const y = (b.lat - a.lat) * 110_574;
-  return Math.hypot(x, y);
-}
-
 /** La montée que `journey` prévoit à cet endroit, ou `null`. Fonction pure, testée. */
 export function boardingAt(journey: TransitJourney | null, place: LonLat): FollowedBoarding | null {
   for (const leg of journey?.legs ?? []) {
     const first = leg.stops?.[0];
     if (leg.kind !== "transit" || !leg.line?.label || !first) continue;
-    if (meters(place, first) <= SAME_STOP_METERS) {
+    if (distance(place, first) <= SAME_STOP_METERS) {
       return { label: leg.line.label, departure: leg.departure, direction: leg.direction };
     }
   }

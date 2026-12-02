@@ -1,6 +1,6 @@
 import type { LonLat } from "../../types";
-import { bearing, interpolate } from "../geo";
-import { locateOnPath } from "../progress";
+import { bearing, pointAtMeters } from "../geo";
+import { bearingAt, locateOnPath, stepAt } from "../progress";
 import type { CarRoute, CarStep } from "./carRoute";
 
 // ---------------------------------------------------------------------------
@@ -84,7 +84,7 @@ export function computeCarProgress(route: CarRoute, position: LonLat, from = 0):
     remainingSeconds,
     arrivalAt: new Date(Date.now() + remainingSeconds * 1000),
     offsetMeters: found.offset,
-    pathBearing: bearingAt(route, found.index),
+    pathBearing: bearingAt(route, found.index, CAMERA_BEARING_SPAN),
     stepIndex,
     next: nextStep
       ? { step: nextStep, distanceMeters: Math.max(0, nextStep.atMeters - traveled) }
@@ -115,53 +115,15 @@ function remainingTime(route: CarRoute, stepIndex: number, traveled: number): nu
   return Math.max(0, route.durationSeconds - elapsed);
 }
 
-/** L'étape en cours : la dernière dont la manœuvre est derrière nous. */
-function stepAt(route: CarRoute, traveled: number): number {
-  let low = 0;
-  let high = route.steps.length - 1;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (route.steps[middle].atMeters <= traveled) low = middle;
-    else high = middle - 1;
-  }
-  return Math.max(0, low);
-}
-
 /**
- * Le cap du tracé au point donné, lissé sur cent mètres.
+ * Portée du lissage du cap de la caméra, en mètres.
  *
  * Plus loin qu'à pied (trente mètres) : à vitesse de voiture, un lissage court
  * fait osciller la carte au moindre décrochage du tracé, et c'est la direction
  * générale de la route qui intéresse le conducteur, pas celle du segment sous
  * ses roues.
  */
-function bearingAt(route: CarRoute, index: number): number {
-  const last = route.points.length - 1;
-  if (index >= last) return last > 0 ? bearing(route.points[last - 1], route.points[last]) : 0;
-
-  const target = route.measures[index] + 100;
-  let ahead = index;
-  while (ahead < last && route.measures[ahead] < target) ahead++;
-  if (ahead === index) ahead = index + 1;
-  return bearing(route.points[index], route.points[ahead]);
-}
-
-/** Le point du tracé à `meters` du départ, interpolé entre deux sommets. */
-export function pointAtMeters(route: CarRoute, meters: number): LonLat {
-  const { points, measures } = route;
-  const last = points.length - 1;
-  if (last <= 0 || meters <= 0) return points[0];
-  if (meters >= measures[last]) return points[last];
-  let low = 0;
-  let high = last;
-  while (high - low > 1) {
-    const middle = (low + high) >> 1;
-    if (measures[middle] <= meters) low = middle;
-    else high = middle;
-  }
-  const span = measures[high] - measures[low];
-  return interpolate(points[low], points[high], span > 0 ? (meters - measures[low]) / span : 0);
-}
+const CAMERA_BEARING_SPAN = 100;
 
 /**
  * Demi-longueur sur laquelle se prend le cap de la flèche, en mètres.

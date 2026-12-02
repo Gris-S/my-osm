@@ -27,6 +27,7 @@ import {
 } from "./store";
 import { footprintTiles, type Bbox } from "./tiles";
 import type { Area } from "./area";
+import { fold, searchWords } from "./searchWords";
 
 export type { OfflineRegion, Progress };
 export { formatBytes, estimateVectorBytes, estimateRasterBytes, countTiles } from "./tiles";
@@ -200,13 +201,6 @@ export async function getOfflineDetails(id: string): Promise<PlaceDetails | null
   }
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
-
 /**
  * Recherche dans les zones téléchargées. Rend la même forme que Photon.
  *
@@ -218,15 +212,13 @@ function normalize(value: string): string {
  */
 export async function searchOffline(query: string, limit = 8): Promise<Place[]> {
   const houseNumber = /^\s*(\d+\s*(?:bis|ter|quater)?)\b/i.exec(query)?.[1]?.trim();
-  const words = normalize(houseNumber ? query.slice(houseNumber.length) : query)
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1);
+  const words = searchWords(houseNumber ? query.slice(houseNumber.length) : query);
   if (!words.length) return [];
   try {
     const entries = await searchEntries(words, limit * 4);
     return entries.slice(0, limit).map((e) => {
       const exact = houseNumber
-        ? e.numbers?.find((n) => normalize(n.n) === normalize(houseNumber))
+        ? e.numbers?.find((n) => fold(n.n) === fold(houseNumber))
         : undefined;
       return {
         id: e.id.slice(e.id.indexOf(":") + 1),
