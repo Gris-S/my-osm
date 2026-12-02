@@ -1797,7 +1797,6 @@ export const MapView = memo(function MapView({
     }
 
     let cancelled = false;
-    const controller = new AbortController();
 
     function refresh() {
       getTrafficEvents()
@@ -1817,7 +1816,6 @@ export const MapView = memo(function MapView({
     const timer = window.setInterval(refresh, CONFIG.TRAFFIC_TTL_MS);
     return () => {
       cancelled = true;
-      controller.abort();
       window.clearInterval(timer);
       const current = mapRef.current;
       if ((current && styleReady(current))) applyTraffic(current, false, []);
