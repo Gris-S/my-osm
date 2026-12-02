@@ -204,7 +204,6 @@ export const CONFIG = {
     // selon les lots (mesuré sur douze lieux de Paris, 11 à 41 Ko pièce) ; un
     // résumé en texte, environ 1 Ko.
     WIKI_PHOTO_BYTES: 28_000,
-    WIKI_TEXT_BYTES: 1_000,
     WIKI_PHOTO_WIDTH: 320,
     /** Les résumés d'une zone sont repris au-delà de ce délai. */
     WIKI_REFRESH_MS: 30 * 24 * 60 * 60 * 1000,
@@ -251,9 +250,6 @@ export const CONFIG = {
     "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0" +
     "&LAYER=ELEVATION.CONTOUR.LINE&STYLE=normal&TILEMATRIXSET=PM" +
     "&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
-  // Poids mesuré : 45 ko en moyenne dans les Alpes, 3 ko en plaine — une tuile
-  // sans relief est presque vide. Moyenne retenue pour l'estimation.
-  BYTES_PER_CONTOUR_TILE: 25_000,
   // En dessous, les courbes d'un massif se touchent et noircissent la carte.
   CONTOUR_MIN_ZOOM: 11,
   CONTOUR_BYTES_PER_TILE_HINT: 25_000,
@@ -803,8 +799,6 @@ export const CONFIG = {
   // partir du zoom 14 (avant, seulement les lieux majeurs). Ouvrir la carte à
   // 14 donne donc d'emblée une vue peuplée.
   DEFAULT_ZOOM: 14,
-  COUNTRY_NAME: "France",
-  COUNTRY_BBOX: [-5.317, 41.2, 9.66, 51.34] as [number, number, number, number], // pour Photon (bias) et futurs exports OSM
 
   // En dessous de ce niveau de zoom, aucun commerce n'est affiché. Les tuiles
   // ne portent de toute façon que les lieux majeurs avant le zoom 14 : la

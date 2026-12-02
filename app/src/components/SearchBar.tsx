@@ -7,7 +7,7 @@ import { matchHistory, useSearchHistory, type SearchHistoryEntry } from "../hook
 import { HOME_WORK_ROLES, type HomeWork, type HomeWorkRole } from "../hooks/useHomeWork";
 import { suggestBrands } from "../services/tilePois";
 import { matchBrands, matchCategory } from "../search/dictionaries";
-import { matchesBrand, normalizeBrand } from "../services/geocode";
+import { matchesBrand } from "../services/geocode";
 import { useI18n } from "../i18n";
 import { useBackClose } from "../hooks/useBackClose";
 import { openWebSearch } from "../services/webSearch";
@@ -16,6 +16,7 @@ import { designatesSpecificPlace, groupStops, looksLikeStation, resultKind, stat
 import { useStopBadges } from "../search/useStopBadges";
 import type { LineChip } from "../utils/markerImage";
 import { LiveResults, type LiveSearchRow } from "../live";
+import { normalizeText } from "../search/textMatch";
 
 /**
  * Les mots qui désignent chaque rôle, en plus de son libellé affiché. On tape
@@ -144,14 +145,14 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
   const work = homeWork.work;
   const shortcuts = useMemo(() => {
     if (assigning) return [];
-    const wanted = normalizeBrand(trimmed);
+    const wanted = normalizeText(trimmed);
     return HOME_WORK_ROLES.map((role) => ({
       role,
       place: role === "home" ? home : work,
       label: t(role === "home" ? "itinerary.home" : "itinerary.work"),
     })).filter(
       ({ role, label }) =>
-        !wanted || [label, ...ROLE_WORDS[role]].some((word) => normalizeBrand(word).startsWith(wanted))
+        !wanted || [label, ...ROLE_WORDS[role]].some((word) => normalizeText(word).startsWith(wanted))
     );
   }, [assigning, trimmed, home, work, t]);
 
@@ -171,12 +172,12 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
     // Une catégorie tapée (« pharmacie ») : ses lieux les plus proches sont la
     // réponse, pas « Afficher tous les Pharmacie du Marais ».
     if (dictionaries && matchCategory(dictionaries, trimmed)?.exact) return [];
-    const wanted = normalizeBrand(trimmed);
+    const wanted = normalizeText(trimmed);
 
     const repeated = new Map<string, number>();
     for (const place of results) {
       if (!place.group) continue; // rue, adresse, lieu-dit : pas une enseigne
-      if (!matchesBrand(place.name, wanted) && !normalizeBrand(place.name).startsWith(wanted)) continue;
+      if (!matchesBrand(place.name, wanted) && !normalizeText(place.name).startsWith(wanted)) continue;
       repeated.set(place.name, (repeated.get(place.name) ?? 0) + 1);
     }
     const fromResults = [...repeated].filter(([, count]) => count >= 2).map(([name]) => name);
@@ -226,8 +227,8 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
       designatesSpecificPlace(trimmed, entries, (name) =>
         // Se répète : sur la carte (enseigne reconnue) ou parmi les commerces
         // trouvés — les arrêts et les adresses ne comptent pas.
-        suggestions.some((brand) => normalizeBrand(brand) === normalizeBrand(name)) ||
-        results.filter((place) => resultKind(place) === "place" && normalizeBrand(place.name) === normalizeBrand(name))
+        suggestions.some((brand) => normalizeText(brand) === normalizeText(name)) ||
+        results.filter((place) => resultKind(place) === "place" && normalizeText(place.name) === normalizeText(name))
           .length >= 2
       ),
     [trimmed, entries, suggestions, results]

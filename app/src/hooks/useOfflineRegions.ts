@@ -3,6 +3,7 @@ import type { OfflinePrefs } from "./useOfflinePrefs";
 import { runFreshnessCheck, useFreshness } from "./useFreshness";
 import { isMetered, watchConnection } from "../services/offline/network";
 import { interruptedRegions, putRegion } from "../services/offline/store";
+import type { DownloadHandle } from "../services/offline/download";
 import {
   downloadRegion,
   listRegions,
@@ -47,7 +48,7 @@ export function useOfflineRegions({ prefs }: Options = {}) {
   const freshnessResult = useFreshness();
   const [checking, setChecking] = useState(false);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
-  const running = useRef(new Map<string, () => void>());
+  const running = useRef(new Map<string, DownloadHandle["cancel"]>());
 
   // La réconciliation n'a lieu qu'une fois par session : à la première lecture,
   // rien ne tourne encore, donc une zone « en cours » ne peut venir que d'un
@@ -196,13 +197,9 @@ export function useOfflineRegions({ prefs }: Options = {}) {
     const react = () => {
       const ok = canDownload(prefs);
       if (!ok) {
-        for (const [id, stop] of running.current) {
-          stop();
-          void (async () => {
-            const region = regions.find((r) => r.id === id);
-            if (region) await putRegion({ ...region, status: "paused", pausedBy: "system" });
-          })();
-        }
+        // La marque « system » part avec l'arrêt : c'est le téléchargement qui
+        // l'écrit, en enregistrant sa pause.
+        for (const stop of running.current.values()) stop("system");
         return;
       }
       for (const region of regions) {

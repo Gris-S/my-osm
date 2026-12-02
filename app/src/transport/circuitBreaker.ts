@@ -68,6 +68,16 @@ export class CircuitBreakers {
     state.probing = false;
   }
 
+  /**
+   * Rend l'essai de reprise sans le compter : la demande a été annulée (fiche
+   * fermée, autre arrêt touché) ou la source ne sait pas répondre. Sans cela
+   * `probing` restait vrai, et `allow` refusait la source jusqu'au redémarrage.
+   */
+  release(key: string): void {
+    const state = this.states.get(key);
+    if (state) state.probing = false;
+  }
+
   isOpen(key: string): boolean {
     const state = this.states.get(key);
     return !!state && state.openUntil !== 0 && this.now() < state.openUntil;

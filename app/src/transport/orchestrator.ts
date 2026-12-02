@@ -202,6 +202,7 @@ export class TransportOrchestrator {
           { signal: anySignal([signal, regionSignal]), shouldRetry: isRetryable, sleep: this.options.sleep }
         );
         if (!supported) {
+          this.breakers.release(breakerKey);
           attempts.push({ providerId: candidate.id, outcome: "unsupported" });
           continue;
         }
@@ -214,7 +215,11 @@ export class TransportOrchestrator {
         attempts.push({ providerId: candidate.id, outcome: "success" });
         return { value, providerId: candidate.id, attempts };
       } catch (error) {
-        if (isAbortError(error) || signal?.aborted || regionSignal.aborted) throw isAbortError(error) ? error : abortError();
+        // Une annulation n'est pas un échec — mais elle rend l'essai de reprise.
+        if (isAbortError(error) || signal?.aborted || regionSignal.aborted) {
+          this.breakers.release(breakerKey);
+          throw isAbortError(error) ? error : abortError();
+        }
         if (error instanceof ProviderError && error.kind === "rateLimited") {
           this.breakers.openFor(breakerKey, error.retryAfterMs ?? policy.breaker.openMs);
         } else {

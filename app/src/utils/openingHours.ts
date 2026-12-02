@@ -196,7 +196,12 @@ function parseOpeningHours(value: string | undefined, at: Date = new Date()): Pa
   const unknown = new Set<number>();
   const notes: string[] = [];
 
-  for (const segment of raw.split(";").map((s) => s.trim()).filter(Boolean)) {
+  // Une virgule entre un horaire et un jour sépare deux règles, comme le
+  // point-virgule (« Mo-Fr 09:00-18:00, Sa 09:00-12:00 », courant dans OSM).
+  // Lue d'un bloc, la règle rendait le samedi « Fermé » alors qu'il est écrit.
+  // « Mo,We,Fr » et « 08:00-12:00,14:00-18:00 » ne sont pas touchés.
+  const rulesText = raw.replace(/(\d)\s*,\s*(?=[A-Za-z])/g, "$1;");
+  for (const segment of rulesText.split(";").map((s) => s.trim()).filter(Boolean)) {
     // Retire d'éventuels commentaires entre guillemets, ex: 09:00-18:00 "sur rdv"
     let clean = segment.replace(/"[^"]*"/g, "").trim();
     if (!clean) continue;

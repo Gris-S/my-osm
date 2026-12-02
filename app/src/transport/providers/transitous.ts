@@ -19,6 +19,7 @@ import type {
 import type { ProviderFactory } from "../orchestrator";
 import { CACHE_POLICY, CAPABILITY_POLICY, TRANSITOUS_DEPARTURES } from "../policy";
 import { decodePolyline } from "../polyline";
+import { normalizeText } from "../../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Adaptateur Transitous (rang 2 partout ; seule source hors des régions dotées
@@ -140,12 +141,7 @@ const hex = (value: string | undefined): string | undefined => {
 };
 
 /** Pour comparer des noms d'arrêt : ni casse, ni accents, ni ponctuation. */
-const normalizeName = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
+const normalizeName = (name: string) => normalizeText(name).replace(/ /g, "");
 
 /** `START` et `END` : les extrémités sans arrêt d'un itinéraire. */
 const placeName = (place: MotisPlace) => (place.name === "START" || place.name === "END" ? "" : (place.name ?? ""));

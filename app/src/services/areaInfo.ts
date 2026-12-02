@@ -4,6 +4,7 @@ import type { TranslationKey } from "../i18n";
 import { readPersistent, writePersistent } from "../transport/persistentCache";
 import { nominatimTurn } from "./nominatim";
 import { osmFetch } from "./native";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // La fiche d'une ville ou d'un quartier dont on a touché le nom sur la carte
@@ -62,12 +63,7 @@ interface NominatimPlace {
 
 /** Les lettres d'un nom, sans accents ni casse ni ponctuation. */
 function letters(name: string | undefined): string {
-  return (name ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+  return normalizeText(name ?? "");
 }
 
 /** Deux noms désignent-ils le même lieu ? « Charonne » et « Quartier de Charonne », oui. */

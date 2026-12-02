@@ -146,7 +146,6 @@ export interface Freshness {
  * dans OSM sans que le rendu des tuiles bouge.
  */
 export async function checkFreshness(): Promise<Freshness> {
-  const regions = await listRegions();
   const now = Date.now();
   let latest: string | null = null;
   try {
@@ -155,6 +154,10 @@ export async function checkFreshness(): Promise<Freshness> {
     // Hors ligne : on ne peut rien affirmer, et surtout pas que c'est périmé.
     return { latest: null, stale: [], checkedAt: now };
   }
+  // Lues **après** la réponse du réseau : chaque zone est réécrite entière plus
+  // bas, et un relevé pris avant ressuscitait une zone supprimée entre-temps,
+  // ou ramenait « en cours » un téléchargement qui venait de finir.
+  const regions = await listRegions();
 
   const stale = regions.filter(
     (r) =>

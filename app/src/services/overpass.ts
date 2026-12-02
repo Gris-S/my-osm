@@ -2,8 +2,9 @@ import { CONFIG } from "../config";
 import { getOfflineDetails } from "./offline";
 import type { Place } from "../types";
 import { groupFromTags } from "../filters";
-import { matchesBrand, normalizeBrand } from "./geocode";
+import { matchesBrand } from "./geocode";
 import { osmFetch, type NativeInit } from "./native";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Détails d'un lieu, demandés pour ce seul lieu à l'ouverture de sa fiche.
@@ -50,6 +51,20 @@ const cache = new Map<string, PlaceDetails>();
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Une réponse 200 n'est pas toujours une réponse : requête trop longue ou trop
+ * lourde, Overpass rend 200 avec `remark: "runtime error: …"` et des éléments
+ * vides ou partiels. Lue telle quelle, elle était mise en cache sept jours
+ * comme « rien ici » (`tileGaps`), ou comptée comme une maille faite d'une zone
+ * hors ligne. Levée, elle fait passer à l'instance suivante, comme un échec.
+ */
+export function checked(data: OsmResponse, url: string): OsmResponse {
+  const remark = (data as { remark?: unknown }).remark;
+  if (typeof remark === "string" && remark.startsWith("runtime error")) throw new Error(`${remark} (${url})`);
+  if (!Array.isArray(data.elements)) throw new Error(`Réponse illisible de ${url}`);
+  return data;
+}
+
 /** `fetch` abandonné au bout de `CONFIG.OVERPASS_TIMEOUT_MS`, ou sur demande. */
 async function fetchJson(
   url: string,
@@ -64,7 +79,7 @@ async function fetchJson(
   try {
     const res = await osmFetch(url, { ...init, signal: controller.signal });
     if (!res.ok) throw new Error(`Réponse ${res.status} de ${url}`);
-    return (await res.json()) as OsmResponse;
+    return checked((await res.json()) as OsmResponse, url);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
@@ -189,7 +204,7 @@ export async function searchBrandPlaces(
   bbox: [number, number, number, number],
   signal?: AbortSignal
 ): Promise<BrandSearchResult> {
-  const wanted = normalizeBrand(query);
+  const wanted = normalizeText(query);
   if (!wanted) return { places: [], complete: true };
 
   const [south, west, north, east] = bbox.map((value) => Number(value.toFixed(5)));
@@ -298,7 +313,7 @@ export async function politeAnswer(
         // muette ce jour-là.
         if (res.status === 429 || res.status === 504) throw new RateLimited(`Réponse ${res.status} de ${url}`);
         if (!res.ok) throw new Error(`Réponse ${res.status} de ${url}`);
-        return (await res.json()) as OsmResponse;
+        return checked((await res.json()) as OsmResponse, url);
       } catch (error) {
         lastError = error;
         if (signal?.aborted) throw error;

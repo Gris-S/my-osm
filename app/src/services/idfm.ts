@@ -2,6 +2,7 @@ import { CONFIG } from "../config";
 import type { Place } from "../types";
 import { t } from "../i18n";
 import { distance as distanceMeters } from "../navigation/geo";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Prochains passages des transports franciliens.
@@ -225,16 +226,6 @@ export function isTransitStop(place: Place): boolean {
   return place.group === "transport" && TRANSIT_FAMILIES[place.rawType ?? ""] !== undefined;
 }
 
-/** Comparaison de noms indifférente aux accents, tirets et majuscules. */
-function normalizeName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 interface StopCandidate {
   arrid: string;
   zdaid: string;
@@ -351,9 +342,9 @@ async function resolveMonitoringRefs(place: Place, signal?: AbortSignal): Promis
     if (!known || candidate.distance < known.distance) byArea.set(candidate.zdaid, candidate);
   }
 
-  const wantedName = normalizeName(place.name);
+  const wantedName = normalizeText(place.name);
   const score = (candidate: StopCandidate): number => {
-    const name = normalizeName(candidate.name);
+    const name = normalizeText(candidate.name);
     let value = -candidate.distance / 100;
     if (name === wantedName) value += 4;
     else if (name.includes(wantedName) || wantedName.includes(name)) value += 2;
@@ -363,15 +354,27 @@ async function resolveMonitoringRefs(place: Place, signal?: AbortSignal): Promis
   const ranked = [...byArea.values()].sort((a, b) => score(b) - score(a));
   const best = ranked[0];
   const refs = [`STIF:StopArea:SP:${best.zdaid}:`];
-  const sibling =
+  let sibling =
     ranked
       .slice(1)
-      .find((candidate) => normalizeName(candidate.name) === normalizeName(best.name) && candidate.type !== best.type) ??
-    (await findFarSibling(best, place, signal));
+      .find((candidate) => normalizeText(candidate.name) === normalizeText(best.name) && candidate.type !== best.type) ?? null;
+  // La jumelle lointaine se demande au réseau. Une panne n'est pas « pas de
+  // jumelle » : retenue sans expiration, elle laissait Gare du Nord à ses seuls
+  // métros pour de bon — on répond donc sans rien garder, et on redemandera.
+  let known = true;
+  if (!sibling) {
+    try {
+      sibling = await findFarSibling(best, place, signal);
+    } catch {
+      known = false;
+    }
+  }
   if (sibling) refs.push(`STIF:StopArea:SP:${sibling.zdaid}:`);
 
-  areaCache.set(place.id, refs);
-  persistAreas();
+  if (known) {
+    areaCache.set(place.id, refs);
+    persistAreas();
+  }
   return refs;
 }
 
@@ -393,24 +396,21 @@ async function findFarSibling(best: StopCandidate, place: Place, signal?: AbortS
   );
   url.searchParams.set("select", "arrid,arrname,arrtype,zdaid,arrgeopoint");
   url.searchParams.set("limit", "5");
-  try {
-    const res = await fetch(url, { signal });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      results?: { arrid?: string; arrname?: string; arrtype?: string; zdaid?: string; arrgeopoint?: { lon: number; lat: number } }[];
-    };
-    const row = data.results?.find((r) => r.zdaid && r.arrid && r.arrgeopoint);
-    if (!row?.zdaid || !row.arrid || !row.arrgeopoint) return null;
-    return {
-      arrid: row.arrid,
-      zdaid: row.zdaid,
-      name: row.arrname ?? "",
-      type: row.arrtype ?? "",
-      distance: distanceMeters(place, row.arrgeopoint),
-    };
-  } catch {
-    return null;
-  }
+  // Lève sur une panne ou un refus : c'est à l'appelant de ne rien retenir.
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Réponse ${res.status} de ${url.origin}`);
+  const data = (await res.json()) as {
+    results?: { arrid?: string; arrname?: string; arrtype?: string; zdaid?: string; arrgeopoint?: { lon: number; lat: number } }[];
+  };
+  const row = data.results?.find((r) => r.zdaid && r.arrid && r.arrgeopoint);
+  if (!row?.zdaid || !row.arrid || !row.arrgeopoint) return null;
+  return {
+    arrid: row.arrid,
+    zdaid: row.zdaid,
+    name: row.arrname ?? "",
+    type: row.arrtype ?? "",
+    distance: distanceMeters(place, row.arrgeopoint),
+  };
 }
 
 /**
@@ -485,9 +485,9 @@ export function setJourneyStopHints(hints: JourneyStopHint[]): void {
 /** Ajoute aux références d'un arrêt de bus le poteau de montée du trajet suivi, s'il est là. */
 function withJourneyPoles(place: Place, refs: string[]): string[] {
   if (TRANSIT_FAMILIES[place.rawType ?? ""] !== "bus" || journeyStopHints.length === 0) return refs;
-  const wanted = normalizeName(place.name);
+  const wanted = normalizeText(place.name);
   const extra = journeyStopHints
-    .filter((hint) => normalizeName(hint.name) === wanted && distanceMeters(place, hint) < 150)
+    .filter((hint) => normalizeText(hint.name) === wanted && distanceMeters(place, hint) < 150)
     .map((hint) => `STIF:StopPoint:Q:${hint.arrid}:`);
   return [...new Set([...refs, ...extra])];
 }
@@ -513,14 +513,7 @@ interface RawDeparture {
 
 /** Comparaison de noms indifférente aux accents, tirets et majuscules. */
 function sameName(a: string, b: string): boolean {
-  const clean = (value: string) =>
-    value
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  return clean(a) === clean(b);
+  return normalizeText(a) === normalizeText(b);
 }
 
 function toRawDeparture(visit: MonitoredStopVisit, stopName: string, now: number): RawDeparture | null {

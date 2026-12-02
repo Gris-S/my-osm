@@ -3,6 +3,7 @@ import type { Quay, RegionId, Station, TransitMode } from "./model";
 import { TRANSITOUS_STOPS } from "./policy";
 import type { ViewBbox } from "./tiles";
 import { distance as metersBetween } from "../navigation/geo";
+import { normalizeText } from "../search/textMatch";
 
 export { metersBetween };
 
@@ -37,15 +38,6 @@ const GENERIC_WORDS = new Set([
   "quai", "voie", "gleis", "track", "bus", "tram", "metro", "subway", "rail", "centre", "center", "place", "rue",
 ]);
 
-function normalize(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 /** « Genève, Mercier » -> « Mercier » : le préfixe de ville de certains flux. */
 function withoutCityPrefix(name: string): string {
   const comma = name.indexOf(",");
@@ -53,14 +45,14 @@ function withoutCityPrefix(name: string): string {
 }
 
 function words(name: string): string[] {
-  return normalize(withoutCityPrefix(name)).split(" ").filter((word) => word.length > 2);
+  return normalizeText(withoutCityPrefix(name)).split(" ").filter((word) => word.length > 2);
 }
 
 /** Vrai si deux noms désignent vraisemblablement la même station. */
 export function similarNames(a: string, b: string): boolean {
   const left = words(a);
   const right = words(b);
-  if (left.length === 0 || right.length === 0) return normalize(a) === normalize(b);
+  if (left.length === 0 || right.length === 0) return normalizeText(a) === normalizeText(b);
   const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
   const set = new Set(longer);
   if (shorter.every((word) => set.has(word))) return true;

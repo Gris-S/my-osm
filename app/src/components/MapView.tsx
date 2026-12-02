@@ -1786,7 +1786,7 @@ export const MapView = memo(function MapView({
     const controller = new AbortController();
 
     function refresh() {
-      getTrafficEvents(controller.signal)
+      getTrafficEvents()
         .then((events) => {
           if (cancelled) return;
           trafficEventsRef.current = events;

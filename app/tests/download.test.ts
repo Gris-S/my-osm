@@ -96,3 +96,55 @@ describe("downloadRegion — une zone ne se dit prête que complète", () => {
     expect(isRetryableStatus(429)).toBe(true);
   });
 });
+
+describe("downloadRegion — mise à jour et pause", () => {
+  it("ne compte pas deux fois le poids d'une zone mise à jour", async () => {
+    const zone = region();
+    network(() => new Response("tuile"));
+    await downloadRegion(zone, () => {}).promise;
+    const weight = saved.at(-1)!.bytes;
+    await downloadRegion(zone, () => {}, true).promise;
+    expect(saved.at(-1)!.bytes).toBe(weight);
+  });
+
+  it("reprend une mise à jour interrompue en réécrivant toutes les tuiles", async () => {
+    const zone = region();
+    network(() => new Response("tuile"));
+    await downloadRegion(zone, () => {}).promise;
+    const total = saved.at(-1)!.tilesTotal;
+
+    // La mise à jour est coupée après trois tuiles…
+    let cancel = () => {};
+    network((n) => {
+      if (n === 3) cancel();
+      return new Response("neuve");
+    });
+    const update = downloadRegion(zone, () => {}, true);
+    cancel = update.cancel;
+    await update.promise;
+    expect(saved.at(-1)?.status).toBe("paused");
+
+    // … et « Reprendre » ne passe pas `refresh` : il doit pourtant tout redemander.
+    let asked = 0;
+    network(() => (asked++, new Response("neuve")));
+    await downloadRegion(zone, () => {}).promise;
+    expect(asked).toBe(total);
+    expect(saved.at(-1)?.status).toBe("ready");
+    expect(saved.at(-1)?.refreshing).toBeUndefined();
+  });
+
+  it("écrit qui a mis en pause, avec la pause", async () => {
+    const zone = region();
+    let cancel = () => {};
+    network((n) => {
+      if (n === 1) cancel();
+      return new Response("tuile");
+    });
+    const handle = downloadRegion(zone, () => {});
+    cancel = () => handle.cancel("system");
+    await handle.promise;
+    expect(saved.at(-1)?.status).toBe("paused");
+    expect(saved.at(-1)?.pausedBy).toBe("system");
+  });
+});
+

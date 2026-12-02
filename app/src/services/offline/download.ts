@@ -291,7 +291,7 @@ function harvest(elements: OverpassElement[], regionId: string) {
 
 export interface DownloadHandle {
   promise: Promise<void>;
-  cancel: () => void;
+  cancel: (by?: "user" | "system") => void;
 }
 
 /**
@@ -314,9 +314,17 @@ export function downloadRegion(
   const promise = (async () => {
     // La raison d'un arrêt précédent ne vaut plus : on repart.
     region.failure = undefined;
+    region.pausedBy = undefined;
+    // Une mise à jour interrompue se reprend **en mise à jour**. La version
+    // amont est notée dès le début : reprise sans ce drapeau, chaque ancienne
+    // tuile était sautée, et la zone finissait « à jour » avec ses vieilles tuiles.
+    refresh ||= region.refreshing === true;
+    region.refreshing = refresh || undefined;
     await requestPersistence();
     const store = await tileStore();
-    let bytes = region.bytes;
+    // Une mise à jour réécrit tout : repartir du poids connu l'ajoutait une
+    // seconde fois, et une zone de 60 Mo en annonçait 300 après quatre semaines.
+    let bytes = refresh ? 0 : region.bytes;
     let done = 0;
 
     const state: Progress = {
@@ -519,6 +527,7 @@ export function downloadRegion(
       region.tilesDone = done;
       region.bytes = bytes;
       region.updatedAt = Date.now();
+      region.refreshing = undefined;
       await putRegion({ ...region, status: "ready" });
       report({ phase: "done", label: t("progress.done") });
     } catch (err) {
@@ -535,5 +544,14 @@ export function downloadRegion(
     }
   })();
 
-  return { promise, cancel: () => controller.abort() };
+  return {
+    promise,
+    // Qui interrompt s'écrit ici, avec la pause elle-même. Écrite à part par
+    // l'appelant, la marque « system » était recouverte par l'enregistrement de
+    // la pause, et la reprise au retour du wifi ne partait jamais.
+    cancel: (by = "user") => {
+      region.pausedBy = by;
+      controller.abort();
+    },
+  };
 }

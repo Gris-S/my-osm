@@ -80,7 +80,9 @@ export async function wikidataTitles(ids: string[], langs: string[], signal?: Ab
       };
       if (data.error) {
         const bad = data.error.id;
-        if (data.error.code !== "no-such-entity" || !bad || !batch.includes(bad)) break;
+        // `maxlag`, `ratelimited`… arrivent en 200 : levées, elles ne sont pas
+        // mises en cache trente jours comme une absence d'article.
+        if (data.error.code !== "no-such-entity" || !bad || !batch.includes(bad)) throw new Error(`Wikidata ${data.error.code ?? "error"}`);
         batch = batch.filter((id) => id !== bad);
         continue;
       }

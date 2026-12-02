@@ -88,3 +88,20 @@ describe("un marqueur par station", () => {
     expect(merged.map((place) => place.id)).toEqual(["node/1", "node/2", "transitous/b"]);
   });
 });
+
+// Le défaut du 2 décembre 2026 : huit copies de la normalisation ne gardaient
+// que a-z et 0-9. Un nom grec, cyrillique ou japonais devenait la chaîne vide,
+// et tous les noms « vides » passaient pour le même.
+describe("noms en alphabet non latin", () => {
+  it("deux stations différentes ne se ressemblent pas", () => {
+    expect(similarNames("Σύνταγμα", "Ομόνοια")).toBe(false);
+    expect(similarNames("Арбатская", "Смоленская")).toBe(false);
+    expect(similarNames("新宿", "渋谷")).toBe(false);
+  });
+
+  it("le même nom se reconnaît, accents et casse à part", () => {
+    expect(similarNames("Σύνταγμα", "ΣΥΝΤΑΓΜΑ")).toBe(true);
+    expect(similarNames("Арбатская", "арбатская")).toBe(true);
+  });
+});
+

@@ -302,12 +302,12 @@ const BRAND_SHORTCUTS: Record<string, string> = {
 };
 
 export function suggestBrands(query: string, limit = 3): string[] {
-  const wanted = normalizeStopName(query);
+  const wanted = normalizeText(query);
   if (wanted.length < 2) return [];
 
   const shortcut = BRAND_SHORTCUTS[wanted];
   const terms = [wanted];
-  if (shortcut) terms.push(normalizeStopName(shortcut));
+  if (shortcut) terms.push(normalizeText(shortcut));
 
   // Un nom d'enseigne revient plusieurs fois sur la carte : ce décompte fait
   // remonter les vraies enseignes avant les commerces isolés.
@@ -316,7 +316,7 @@ export function suggestBrands(query: string, limit = 3): string[] {
     // Un arrêt n'est pas une enseigne : les poteaux « Bastille » faisaient
     // proposer « afficher tous les Bastille » comme s'il s'agissait d'une chaîne.
     if (place.group === "transport") continue;
-    const name = normalizeStopName(place.name);
+    const name = normalizeText(place.name);
     const compact = name.replace(/ /g, "");
     const hit = terms.some((term) => name.startsWith(term) || compact.startsWith(term.replace(/ /g, "")));
     if (!hit) continue;
@@ -353,15 +353,6 @@ function stopFamily(rawType: string | undefined): string {
   return rawType === "bus_stop" || rawType === "bus_station" ? "bus" : "rail";
 }
 
-function normalizeStopName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 /**
  * Réunit les arrêts d'une même gare en un seul point.
  *
@@ -383,7 +374,7 @@ function mergeNearbyStops(places: Place[]): Place[] {
       kept.push(place);
       continue;
     }
-    const name = `${stopFamily(place.rawType)}|${normalizeStopName(place.name)}`;
+    const name = `${stopFamily(place.rawType)}|${normalizeText(place.name)}`;
     const sameName = stopsByName.get(name);
     if (sameName?.some((other) => metersBetween(other, place) <= STOP_MERGE_RADIUS_M)) continue;
 

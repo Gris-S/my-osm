@@ -53,6 +53,18 @@ describe("disjoncteurs", () => {
     expect(breakers.allow("a")).toBe(true);
   });
 
+  // Le défaut du 2 décembre 2026 : fiche fermée pendant l'essai de reprise,
+  // et la source restait écartée jusqu'au redémarrage.
+  it("rendent l'essai quand la demande est annulée", () => {
+    let now = 0;
+    const breakers = new CircuitBreakers(() => now);
+    breakers.failure("c", { failures: 1, openMs: 1000 });
+    now = 1000;
+    expect(breakers.allow("c")).toBe(true); // l'essai part…
+    breakers.release("c"); // … et il est annulé
+    expect(breakers.allow("c")).toBe(true); // un autre peut partir
+  });
+
   it("respectent le repos imposé par la source (429)", () => {
     let now = 0;
     const breakers = new CircuitBreakers(() => now);

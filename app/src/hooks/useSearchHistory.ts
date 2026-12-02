@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { normalizeBrand } from "../services/geocode";
 import type { Place } from "../types";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Historique des recherches (barre de recherche principale).
@@ -78,13 +78,13 @@ export function useSearchHistory() {
   const remember = useCallback((entry: SearchHistoryEntry) => {
     const label = entry.label.trim();
     if (!label) return;
-    const key = normalizeBrand(label);
+    const key = normalizeText(label);
     setHistory((prev) =>
       [
         { ...entry, label },
         // Le genre fait partie de l'identité : chercher « Fnac » et afficher
         // toutes les Fnac ne sont pas la même recherche.
-        ...prev.filter((old) => !(old.kind === entry.kind && normalizeBrand(old.label) === key)),
+        ...prev.filter((old) => !(old.kind === entry.kind && normalizeText(old.label) === key)),
       ].slice(0, MAX_ENTRIES)
     );
   }, []);
@@ -106,12 +106,12 @@ export function useSearchHistory() {
  * proposerait rien de plus que ce qui est déjà écrit.
  */
 export function matchHistory(history: SearchHistoryEntry[], query: string): SearchHistoryEntry[] {
-  const wanted = normalizeBrand(query);
+  const wanted = normalizeText(query);
   if (!wanted) return history.slice(0, 2);
 
   let byWord: SearchHistoryEntry | null = null;
   for (const entry of history) {
-    const label = normalizeBrand(entry.label);
+    const label = normalizeText(entry.label);
     if (label === wanted) continue;
     if (label.startsWith(wanted)) return [entry];
     if (!byWord && label.split(" ").some((word) => word.startsWith(wanted))) byWord = entry;

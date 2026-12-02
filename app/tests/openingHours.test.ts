@@ -42,3 +42,23 @@ describe("horaires qui enjambent minuit", () => {
     expect(computeOpenState("24/7", at(26, 1))?.isOpen).toBe(true);
   });
 });
+
+// Le défaut du 2 décembre 2026 : la virgule entre deux règles n'était pas lue,
+// et le samedi d'un commerce ouvert le matin s'affichait « Fermé ».
+describe("deux règles séparées par une virgule", () => {
+  const SHOP = "Mo-Fr 09:00-18:00, Sa 09:00-12:00";
+
+  it("le samedi matin est ouvert", () => {
+    expect(computeOpenState(SHOP, at(26, 10, 0))?.isOpen).toBe(true); // samedi 10 h
+  });
+
+  it("la semaine garde ses horaires", () => {
+    expect(computeOpenState(SHOP, at(21, 17, 0))?.isOpen).toBe(true); // lundi 17 h
+    expect(computeOpenState(SHOP, at(21, 19, 0))?.isOpen).toBe(false);
+  });
+
+  it("une liste de jours ou de plages n'est pas coupée", () => {
+    expect(computeOpenState("Mo,We,Fr 08:00-12:00,14:00-18:00", at(21, 15, 0))?.isOpen).toBe(true); // lundi 15 h
+    expect(computeOpenState("Mo,We,Fr 08:00-12:00,14:00-18:00", at(22, 15, 0))?.isOpen).toBe(false); // mardi
+  });
+});

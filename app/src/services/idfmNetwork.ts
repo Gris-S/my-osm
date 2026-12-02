@@ -2,6 +2,7 @@ import { CONFIG } from "../config";
 import type { Place } from "../types";
 import type { LineChip } from "../utils/markerImage";
 import { distance as distanceMeters } from "../navigation/geo";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Lignes desservant les arrêts visibles, pour les dessiner sur la carte.
@@ -227,15 +228,6 @@ export async function getLineShape(lineId: string, signal?: AbortSignal): Promis
 
 // --- Rattachement aux lieux de la carte ------------------------------------
 
-function normalizeName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 /** Rayon de rattachement : un quai peut être à quelques dizaines de mètres du
  *  point qu'OpenStreetMap place au milieu de la station. */
 const MATCH_RADIUS_M = 90;
@@ -318,7 +310,7 @@ export async function getLinesForStops(
   const rows = [...rail, ...bus];
 
   for (const stop of stops) {
-    const wanted = normalizeName(stop.name);
+    const wanted = normalizeText(stop.name);
     const modes = MODES_BY_FAMILY[FAMILY_BY_SUBCLASS[stop.rawType ?? ""] ?? ""] ?? [];
     const candidates = rows
       .map((row) => ({ row, distance: distanceMeters(stop, row) }))
@@ -334,7 +326,7 @@ export async function getLinesForStops(
     if (MODES_BY_FAMILY[FAMILY_BY_SUBCLASS[stop.rawType ?? ""] ?? ""] === MODES_BY_FAMILY.bus) {
       const nearest = near.sort((a, b) => a.distance - b.distance)[0];
       if (!nearest) continue;
-      const sameName = busPoles === "sameName" ? near.filter((entry) => normalizeName(entry.row.name) === wanted) : [];
+      const sameName = busPoles === "sameName" ? near.filter((entry) => normalizeText(entry.row.name) === wanted) : [];
       addLines(stop, sameName.length ? sameName : [nearest], index, result);
       continue;
     }
@@ -342,9 +334,9 @@ export async function getLinesForStops(
     // Le nom exact d'abord : « <nom de la gare> » et « <nom de la gare> RER »
     // désignent deux arrêts distincts, et se contenter d'une
     // inclusion les confondrait.
-    const exact = candidates.filter((entry) => normalizeName(entry.row.name) === wanted);
+    const exact = candidates.filter((entry) => normalizeText(entry.row.name) === wanted);
     const similar = near.filter((entry) => {
-      const name = normalizeName(entry.row.name);
+      const name = normalizeText(entry.row.name);
       return name.includes(wanted) || wanted.includes(name);
     });
     if (exact.length === 0 && near.length === 0) continue;

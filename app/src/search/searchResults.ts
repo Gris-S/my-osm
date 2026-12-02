@@ -1,7 +1,7 @@
 import type { Place } from "../types";
 import { isTransitStop } from "../services/idfm";
-import { normalizeBrand } from "../services/geocode";
 import { distance as meters } from "../navigation/geo";
+import { normalizeText } from "./textMatch";
 
 // ---------------------------------------------------------------------------
 // Les résultats de recherche : ce qu'ils sont, et dans quel ordre.
@@ -96,11 +96,11 @@ function withoutRepeatedPlaces(entries: SearchEntry[]): SearchEntry[] {
       kept.push(entry);
       continue;
     }
-    const name = normalizeBrand(entry.place.name);
+    const name = normalizeText(entry.place.name);
     const already = kept.some((other) => {
-      if (resultKind(other.place) === "transit" || normalizeBrand(other.place.name) !== name) return false;
+      if (resultKind(other.place) === "transit" || normalizeText(other.place.name) !== name) return false;
       // Même nom, même adresse : le même lieu rendu deux fois.
-      if (normalizeBrand(other.place.address ?? "") === normalizeBrand(entry.place.address ?? "")) return true;
+      if (normalizeText(other.place.address ?? "") === normalizeText(entry.place.address ?? "")) return true;
       // Une **voie** garde son nom sur toute sa longueur, et OSM la découpe en
       // tronçons qui n'ont ni le même code postal ni le même bout de ville :
       // « King's Cross Road » sortait trois fois à Londres, « Rue Saint-Lazare »
@@ -165,7 +165,7 @@ function withoutStationNamesakes(entries: SearchEntry[]): SearchEntry[] {
  * « Gare du Nord (Métro ligne 5) » est « Gare du Nord ».
  */
 function baseName(name: string): string {
-  return normalizeBrand(name.replace(/\([^)]*\)/g, " "));
+  return normalizeText(name.replace(/\([^)]*\)/g, " "));
 }
 
 /**
@@ -257,8 +257,8 @@ export const STATION_MATCH = 0.7;
  * « Ranelagh » qu'à 62 %, mais on est en train de l'écrire.
  */
 export function looksLikeStation(query: string, name: string): boolean {
-  const typed = normalizeBrand(query);
-  const target = normalizeBrand(name);
+  const typed = normalizeText(query);
+  const target = normalizeText(name);
   if (!typed || !target) return false;
   if (typed.length >= 3 && target.startsWith(typed)) return true;
   // Le nom de la station contient ce qu'on a tapé, mot pour mot : « part dieu »
@@ -296,7 +296,7 @@ const STREET_WORDS =
  * Rivoli ». Il reste pour ce qui se répète : McDonald's, Monoprix, Picard.
  */
 export function designatesSpecificPlace(query: string, entries: SearchEntry[], repeated: (name: string) => boolean): boolean {
-  const typed = normalizeBrand(query);
+  const typed = normalizeText(query);
   if (!typed) return false;
   // Un numéro en tête, ou un mot de voie : une adresse ou une rue.
   if (/^\d/.test(typed) || STREET_WORDS.test(typed)) return true;
@@ -306,7 +306,7 @@ export function designatesSpecificPlace(query: string, entries: SearchEntry[], r
   // ou un lieu-dit le porte aussi (« Mcdonald's », voie privée à Amilly).
   if (repeated(query)) return false;
   // Sinon, le nom exact d'une rue, d'une commune ou d'un lieu unique.
-  return entries.some(({ place }) => normalizeBrand(place.name) === typed);
+  return entries.some(({ place }) => normalizeText(place.name) === typed);
 }
 
 // --- Réglage ----------------------------------------------------------------

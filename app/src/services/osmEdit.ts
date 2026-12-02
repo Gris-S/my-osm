@@ -3,6 +3,7 @@ import type { TranslationKey } from "../i18n";
 import { cleanAddress } from "./webPlace";
 import { timeoutSignal } from "../utils/signals";
 import { distance } from "../navigation/geo";
+import { normalizeText } from "../search/textMatch";
 
 // ---------------------------------------------------------------------------
 // Écrire dans OpenStreetMap : connexion OAuth 2, lieux voisins, création d'un
@@ -189,14 +190,7 @@ export interface Nearby {
   similar: boolean;
 }
 
-export function normalizeName(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
+export const normalizeName = normalizeText;
 
 interface MapElement {
   type: string;

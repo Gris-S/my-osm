@@ -96,15 +96,22 @@ let inFlight: Promise<TrafficEvent[]> | null = null;
  * cents kilo-octets à chaque fois. Les appels concurrents partagent la même
  * requête — allumer le calque et déplacer la carte ne doit pas en lancer deux.
  */
-export async function getTrafficEvents(signal?: AbortSignal): Promise<TrafficEvent[]> {
+export async function getTrafficEvents(): Promise<TrafficEvent[]> {
   if (cache && Date.now() - cache.at < CONFIG.TRAFFIC_TTL_MS) return cache.value;
   if (inFlight) return inFlight;
 
   inFlight = (async () => {
-    const res = await relayedFetch(CONFIG.TRAFFIC_EVENTS_URL, { signal });
+    // L'âge se compte depuis la demande. Compté depuis la fin de la lecture, le
+    // cache avait encore quelques secondes à vivre au battement suivant de la
+    // carte (même intervalle), qui ne faisait donc rien : six minutes entre
+    // deux relevés au lieu de trois.
+    const at = Date.now();
+    // Sans le `signal` du premier demandeur : la requête est partagée, et son
+    // annulation (calque éteint puis rallumé) tombait sur le suivant.
+    const res = await relayedFetch(CONFIG.TRAFFIC_EVENTS_URL);
     if (!res.ok) throw new Error(`Trafic indisponible (${res.status})`);
     const events = parseDatex(await res.text());
-    cache = { at: Date.now(), value: events };
+    cache = { at, value: events };
     return events;
   })();
 
@@ -125,7 +132,8 @@ export async function getTrafficEvents(signal?: AbortSignal): Promise<TrafficEve
  */
 function parseDatex(xml: string): TrafficEvent[] {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.getElementsByTagName("parsererror").length) return [];
+  // Un flux illisible n'est pas « aucun événement » : rendu vide, il était gardé en cache.
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("Trafic illisible");
 
   const events: TrafficEvent[] = [];
   const situations = doc.getElementsByTagNameNS("*", "situation");

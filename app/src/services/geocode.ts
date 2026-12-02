@@ -5,6 +5,7 @@ import { searchOffline } from "./offline";
 import { t } from "../i18n";
 import { cleanAddress } from "./webPlace";
 import { hasNativeRescue, rescuedFetch } from "./native";
+import { normalizeText } from "../search/textMatch";
 
 interface PhotonFeature {
   geometry: { coordinates: [number, number] };
@@ -89,15 +90,6 @@ function toPlace(f: PhotonFeature): Place {
   };
 }
 
-export function normalizeBrand(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
 /**
  * Le nom contient-il l'enseigne, mot pour mot ?
  *
@@ -110,7 +102,7 @@ export function normalizeBrand(value: string): string {
  * « Burger King Rivoli », pas « Burger et King ».
  */
 export function matchesBrand(name: string, normalizedQuery: string): boolean {
-  const nameWords = normalizeBrand(name).split(" ").filter(Boolean);
+  const nameWords = normalizeText(name).split(" ").filter(Boolean);
   const queryWords = normalizedQuery.split(" ").filter(Boolean);
   if (queryWords.length === 0) return false;
 

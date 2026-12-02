@@ -93,6 +93,8 @@ export interface OfflineRegion {
    * le rester.
    */
   pausedBy?: "user" | "system";
+  /** Une mise à jour est en cours ou interrompue : sa reprise doit réécrire les tuiles, pas les sauter. */
+  refreshing?: boolean;
   error?: string;
   /**
    * Pourquoi la zone attend, quand ce n'est pas le réseau : `storage-full`
@@ -251,15 +253,27 @@ export async function putRegion(region: OfflineRegion): Promise<void> {
 
 // --- Détails de lieux et index de recherche --------------------------------
 
+/**
+ * La fin d'une écriture groupée. **Avec `onabort`** : Chromium signale un quota
+ * plein en avortant la transaction, sans `error`. Faute de l'écouter, la
+ * promesse ne se réglait jamais — le téléchargement se figeait sur « lieux »,
+ * « Interrompre » ne pouvait plus rien écrire, et le chemin « stockage plein »
+ * n'était jamais pris.
+ */
+function settled(t: IDBTransaction): Promise<void> {
+  return new Promise<void>((res, rej) => {
+    t.oncomplete = () => res();
+    t.onabort = () => rej(t.error ?? new DOMException("transaction aborted", "AbortError"));
+    t.onerror = (event) => rej((event.target as IDBRequest | null)?.error ?? t.error);
+  });
+}
+
 export async function putPlaces(items: StoredPlaceDetails[]): Promise<void> {
   if (!items.length) return;
   const t = await tx(["places"], "readwrite");
   const s = t.objectStore("places");
   for (const item of items) s.put(item);
-  await new Promise<void>((res, rej) => {
-    t.oncomplete = () => res();
-    t.onerror = () => rej(t.error);
-  });
+  await settled(t);
 }
 
 export async function getStoredPlace(id: string): Promise<StoredPlaceDetails | undefined> {
@@ -273,10 +287,7 @@ export async function putWiki(items: StoredWiki[]): Promise<void> {
   const t = await tx(["wiki"], "readwrite");
   const s = t.objectStore("wiki");
   for (const item of items) s.put(item);
-  await new Promise<void>((res, rej) => {
-    t.oncomplete = () => res();
-    t.onerror = () => rej(t.error);
-  });
+  await settled(t);
 }
 
 export async function getWiki(key: string): Promise<StoredWiki | undefined> {
@@ -308,10 +319,7 @@ export async function putSearchEntries(items: SearchEntry[]): Promise<void> {
   const t = await tx(["search"], "readwrite");
   const s = t.objectStore("search");
   for (const item of items) s.put(item);
-  await new Promise<void>((res, rej) => {
-    t.oncomplete = () => res();
-    t.onerror = () => rej(t.error);
-  });
+  await settled(t);
 }
 
 /**
