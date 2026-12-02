@@ -2214,7 +2214,8 @@
 }
 
 /* Un titre trop long défile, aller puis retour, au lieu d'être coupé (`Marquee`,
-   dans `MusicCard`). Les pauses aux deux bouts sont dans les images clés. */
+   dans `MusicCard`). Les pauses aux deux bouts sont dans les images clés ; le
+   glissement avance pixel par pixel (`steps`, posé par le composant). */
 .marquee.is-scrolling {
   text-overflow: clip;
 }

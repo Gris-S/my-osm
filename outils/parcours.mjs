@@ -3083,7 +3083,7 @@ const SCENARIOS = [
         const rendu=()=>c.rendus++;map.on('render',rendu);
         const j=map.jumpTo;map.jumpTo=function(...a){c.jumpTo++;return j.apply(this,a)};
         const r=map.triggerRepaint;map.triggerRepaint=function(...a){c.repaint++;
-          const pile=new Error().stack.split('\n').slice(2,6).map((l)=>l.trim().replace(/https:\/\/localhost\/assets\//,'')).join(' < ');
+          const pile=new Error().stack.split(String.fromCharCode(10)).slice(2,6).map((l)=>l.trim().split('/assets/').pop()).join(' < ');
           c.piles[pile]=(c.piles[pile]??0)+1;return r.apply(this,a)};
         const rendre=[];
         for(const id of Object.keys(map.getStyle().sources)){const s=map.getSource(id);if(!s?.setData)continue;
@@ -3101,6 +3101,13 @@ const SCENARIOS = [
         `${compte.rendus} rendus de la carte, ${compte.images} images du navigateur, ${compte.jumpTo} jumpTo, ${compte.repaint} triggerRepaint, setData ${JSON.stringify(compte.setData)}`);
       verifier("état de la carte", true, JSON.stringify(compte.etat));
       for (const [pile, fois] of compte.piles) verifier(`redemandé ${fois} fois par`, true, pile.slice(0, 400));
+      // Le même arrêt, animations de l'interface figées : ce qu'elles coûtent à elles seules.
+      await js(`(()=>{const s=document.createElement('style');s.id='parcours-fige';
+        s.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';document.head.append(s);return true})()`);
+      await dodo(1500);
+      const fige = await coutPendant(10_000);
+      await js("(()=>{document.getElementById('parcours-fige')?.remove();return true})()");
+      verifier("à l'arrêt, animations de l'interface figées", true, `${fige.coeurs.toFixed(2)} cœur(s), ${fige.ips.toFixed(0)} images/s`);
       await arreterGuidage();
     },
   },

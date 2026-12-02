@@ -126,7 +126,17 @@ function Marquee({ text, className }: { text: string; className: string }) {
         className="marquee-inner"
         style={
           overflow
-            ? ({ "--marquee-shift": `-${overflow}px`, "--marquee-time": `${Math.max(4, overflow / MARQUEE_SPEED + 3)}s` } as React.CSSProperties)
+            ? ({
+                "--marquee-shift": `-${overflow}px`,
+                "--marquee-time": `${Math.max(4, overflow / MARQUEE_SPEED + 3)}s`,
+                // **Un pas par pixel, pas une image par rafraîchissement de l'écran.**
+                // Glissé en continu, le titre faisait recomposer tout l'écran 70
+                // à 80 fois par seconde, carte immobile : 0,91 cœur voiture à
+                // l'arrêt, contre 0,70 ainsi et 0,20 sans aucun défilement
+                // (scénario `arret-voiture`, 2 décembre 2026). Chaque image
+                // composée coûte cher dans la WebView, quoi qu'elle montre.
+                animationTimingFunction: `steps(${overflow}, end)`,
+              } as React.CSSProperties)
             : undefined
         }
       >
