@@ -2587,6 +2587,35 @@ const SCENARIOS = [
       await dodo(1500);
       verifier("mais bien pour une enseigne", await enseigne());
       capture("32-recherche-enseigne");
+
+      // 2 décembre 2026 : une catégorie tapée (« boulangerie ») n'avait pas sa
+      // ligne, alors qu'un lieu unique (« musée … ») en recevait une.
+      const lignes = () => js("[...document.querySelectorAll('.search-results .search-result.is-brand')].map((e)=>e.innerText.replace(/\\s+/g,' ').trim())");
+      for (const categorie of ["boulangerie", "pharmacie"]) {
+        await saisir(categorie);
+        await dodo(2500);
+        const vues = await lignes();
+        verifier(`« ${categorie} » propose d'afficher toute la catégorie`, vues.length === 1, JSON.stringify(vues));
+      }
+      for (const unique of ["musée du Louvre", "musée Carnavalet", "tour Eiffel"]) {
+        await saisir(unique);
+        await attendreQue(`document.querySelectorAll('${LIEU}').length > 0`, 15_000);
+        await dodo(2000);
+        const vues = await lignes();
+        verifier(`pas de « afficher tous » pour « ${unique} »`, vues.length === 0, JSON.stringify(vues));
+      }
+      await saisir("boulangerie");
+      await dodo(2500);
+      capture("33-recherche-categorie");
+      // Les textes ne sont pas comparés : l'appli suit la langue du téléphone.
+      await cliquer(".search-results .search-result.is-brand");
+      await attendreQue("/\\d/.test(document.querySelector('.brand-banner')?.innerText ?? '')", 25_000);
+      const bandeau = await js("document.querySelector('.brand-banner')?.innerText.replace(/\\s+/g,' ').trim()");
+      const combien = Number(/\d+/.exec(bandeau ?? "")?.[0] ?? 0);
+      verifier("toucher la ligne affiche les boulangeries du quartier", combien >= 5, bandeau);
+      capture("34-boulangeries");
+      adb("shell", "input", "keyevent", "4");
+      await dodo(800);
       await saisir("");
       adb("shell", "input", "keyevent", "4");
       await dodo(800);
