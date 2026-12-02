@@ -107,6 +107,9 @@ const PIN_GAIN_SECONDS = 100_000;
  */
 const ETA_DRIFT_SECONDS = 120;
 
+/** Après l'arrivée, le temps laissé pour se garer avant de rendre l'écran à la veille. */
+const PARKING_MS = 2 * 60_000;
+
 export type CarNavStatus = "idle" | "choosing" | "computing" | "running" | "arrived" | "error";
 
 /** Un radar annoncé, tant qu'on ne l'a pas dépassé. */
@@ -332,7 +335,20 @@ export function useCarNavigation(): CarNavSession {
   // Le compteur (`useSpeedState.ts`).
   const speed = useSpeedState(fix, route, progress, running);
   // Au volant plus qu'ailleurs : un écran éteint, et il n'y a plus de guidage.
-  useWakeLock(running);
+  // **Arrivé, l'écran ne reste allumé que le temps de se garer** : gardé sans
+  // fin, il brûlait la batterie sur son support tant qu'on n'avait pas fermé le
+  // guidage. Rendu à la veille du téléphone, il s'éteint à son délai habituel —
+  // et la page en pause arrête d'elle-même le relevé de position.
+  const [parked, setParked] = useState(false);
+  useEffect(() => {
+    if (status !== "arrived") return;
+    const timer = window.setTimeout(() => setParked(true), PARKING_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setParked(false);
+    };
+  }, [status]);
+  useWakeLock(running && !parked);
 
   /** Ouvre l'écran de choix : deux appels au moteur, rien n'est encore engagé. */
   const choose = useCallback((points: LonLat[], names?: { to?: string | null }) => {

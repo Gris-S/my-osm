@@ -38,7 +38,7 @@ import { geoFileBounds, type GeoFile } from "../services/geoFile";
 // dossier, et se retire avec lui.
 import type { NavChoice, NavMapState, CarTraffic } from "../navigation";
 import { followConnectivity, installOfflineTiles, offlineTransformRequest } from "../services/offline/nativeTiles";
-import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
+import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
 import { subscribeCompass } from "../navigation/compass";
 import { useLatest } from "../hooks/useLatest";
 import { applyLive, pickLive, useBikesModeEnabled, useFuelLayerOn, useFuelModeEnabled, useLiveLayer, useShowingChargers, type LiveItem } from "../live";
@@ -783,6 +783,19 @@ export const MapView = memo(function MapView({
       if (hitPlace) {
         onSelectRef.current(hitPlace);
         return;
+      }
+
+      // Un incident du calque Trafic : après les commerces, avant le fond de carte.
+      if (!pickingRef.current && trafficRef.current && map.getLayer(TRAFFIC_EVENT_LAYER_ID)) {
+        try {
+          const incident = map.queryRenderedFeatures(e.point, { layers: [TRAFFIC_EVENT_LAYER_ID] })[0];
+          if (incident?.geometry.type === "Point") {
+            showTrafficEvent(map, incident.geometry.coordinates as [number, number], incident.properties);
+            return;
+          }
+        } catch {
+          // Le calque peut disparaître pendant un changement de style.
+        }
       }
 
       // Un point de prise de vue : la photo prime sur le fond de carte, mais

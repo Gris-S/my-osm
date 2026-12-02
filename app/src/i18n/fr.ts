@@ -711,9 +711,6 @@ export const fr = {
   "traffic.other": "Événement",
   "traffic.attribution": "Trafic : Bison Futé / DIR",
   "traffic.flowAttribution": "Débit : TomTom",
-  "traffic.loading": "Lecture du trafic…",
-  "traffic.failed": "Trafic indisponible",
-  "traffic.zoomIn": "Agrandissez pour voir le trafic",
 
   // Contribuer à OpenStreetMap (« + OSM », services/osmEdit.ts)
   "settings.osmContrib": "Contribuer à OpenStreetMap",

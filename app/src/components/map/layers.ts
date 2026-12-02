@@ -17,7 +17,7 @@ import type { TrafficEvent } from "../../services/traffic";
 import type { StopLines } from "../../services/idfmNetwork";
 import type { Place, RouteResult } from "../../types";
 import type { NavChoice, CarTraffic } from "../../navigation";
-import { t } from "../../i18n";
+import { t, type TranslationKey } from "../../i18n";
 
 // Calque « Trafic ». Deux sources indépendantes : le débit des routes en tuiles
 // TomTom (facultatif, sur clé) et les événements de Bison Futé (gratuits).
@@ -875,8 +875,38 @@ export function installMapLayers(
  * calque se réduit aux événements, ce qui reste l'essentiel : un bouchon
  * annoncé vaut mieux qu'une route colorée.
  */
+/** L'encart de l'incident touché : un seul à la fois. */
+let trafficPopup: maplibregl.Popup | null = null;
+
+/**
+ * Dit ce qu'est l'incident touché : sa nature, la route, et ce qu'en écrit la
+ * source. Le calque portait ces données depuis toujours sans que rien ne les
+ * montre — toucher une pastille ouvrait l'adresse du point (2 décembre 2026).
+ * Du texte seul (`textContent`) : la description vient d'un flux extérieur.
+ */
+export function showTrafficEvent(map: MLMap, at: [number, number], properties: Record<string, unknown> | null) {
+  trafficPopup?.remove();
+  const kind = String(properties?.kind ?? "other");
+  const label = t((["jam", "accident", "roadworks", "closure"].includes(kind) ? `traffic.${kind}` : "traffic.other") as TranslationKey);
+  const box = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = [label, properties?.road].filter(Boolean).join(" · ");
+  box.append(title);
+  if (properties?.description) {
+    const text = document.createElement("p");
+    text.textContent = String(properties.description);
+    box.append(text);
+  }
+  trafficPopup = new maplibregl.Popup({ className: "traffic-popup", closeButton: false, maxWidth: "280px", offset: 10 })
+    .setLngLat(at)
+    .setDOMContent(box)
+    .addTo(map);
+}
+
 export function applyTraffic(map: MLMap, enabled: boolean, events: TrafficEvent[]) {
   if (!enabled) {
+    trafficPopup?.remove();
+    trafficPopup = null;
     for (const id of [TRAFFIC_STRETCH_LAYER_ID, TRAFFIC_EVENT_LAYER_ID, TRAFFIC_FLOW_LAYER_ID]) {
       if (map.getLayer(id)) map.removeLayer(id);
     }

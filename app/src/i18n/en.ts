@@ -643,9 +643,6 @@ export const en: Dict = {
   "traffic.other": "Event",
   "traffic.attribution": "Traffic: Bison Futé / DIR",
   "traffic.flowAttribution": "Flow: TomTom",
-  "traffic.loading": "Reading traffic…",
-  "traffic.failed": "Traffic unavailable",
-  "traffic.zoomIn": "Zoom in to see traffic",
 
   "settings.osmContrib": "Contribute to OpenStreetMap",
   "settings.osmContrib.hint": "On a place found on the web, an “OSM” button offers to add it to the map, so the next people find it without searching. Off, nothing is loaded.",

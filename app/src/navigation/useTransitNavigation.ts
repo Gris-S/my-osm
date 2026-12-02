@@ -186,10 +186,6 @@ export function useTransitNavigation(): TransitNavSession {
   // battement tant que la simulation tourne, et repart de zéro avec elle.
   const simulatedRef = useRef(0);
   const active = journey !== null;
-  // Suivre un trajet, c'est regarder l'écran par intermittence pendant une
-  // heure : il ne doit pas s'éteindre entre deux correspondances.
-  useWakeLock(active);
-
   const steps = useMemo(() => (journey ? buildTransitSteps(journey) : []), [journey]);
 
   const navPosition = useNavPosition(active && !simulating);
@@ -371,6 +367,11 @@ export function useTransitNavigation(): TransitNavSession {
   // avance. Toute la ligne glisse alors d'autant (`retimeLeg`).
   const retimedRef = useRef(new Set<string>());
   const liveStep = steps[live];
+  // Suivre un trajet, c'est regarder l'écran par intermittence pendant une
+  // heure : il ne doit pas s'éteindre entre deux correspondances. **Arrivé, il
+  // n'y a plus rien à suivre** : l'écran est rendu à la veille du téléphone, au
+  // lieu de rester allumé tant qu'on n'a pas fermé le trajet.
+  useWakeLock(active && liveStep?.kind !== "arrive");
   const retimeKey =
     liveStep?.kind === "board" && journey && !simulating ? `${journey.id}:${liveStep.legIndex}` : null;
   useEffect(() => {
