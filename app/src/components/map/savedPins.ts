@@ -1,4 +1,5 @@
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
+import { READ_BACK } from "../../utils/markerImage";
 import { safeColor } from "../../utils/safe";
 
 // ---------------------------------------------------------------------------
@@ -24,7 +25,7 @@ function pinImage(color: string, pixelRatio: number): ImageData {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round((WIDTH + MARGIN * 2) * pixelRatio);
   canvas.height = Math.round((HEIGHT + MARGIN * 2) * pixelRatio);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", READ_BACK);
   if (!ctx) throw new Error("Canvas 2D indisponible");
   ctx.scale(pixelRatio, pixelRatio);
   ctx.translate(MARGIN, MARGIN);

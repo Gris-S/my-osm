@@ -10,6 +10,13 @@ import type { IconNode } from "../filters";
 // `Path2D`, qui comprend directement la syntaxe des attributs `d` du SVG.
 // ---------------------------------------------------------------------------
 
+/**
+ * Ces canevas n'existent que pour être relus (`getImageData`) : gardés en
+ * mémoire, ils se relisent sans aller chercher l'image sur la carte graphique —
+ * une centaine de pastilles sont fabriquées à chaque chargement de style.
+ */
+export const READ_BACK: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 /** Diamètre de la pastille, en pixels CSS. */
 const DIAMETER = 26;
 /** Côté du pictogramme à l'intérieur de la pastille. */
@@ -63,7 +70,7 @@ export function buildMarkerImage(icon: IconNode, color: string, pixelRatio: numb
   const size = DIAMETER + PADDING * 2;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = Math.round(size * pixelRatio);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", READ_BACK);
   if (!ctx) throw new Error("Canvas 2D indisponible");
   ctx.scale(pixelRatio, pixelRatio);
 
@@ -151,7 +158,7 @@ export function buildLineMarkerImage(chips: LineChip[], extra: number, pixelRati
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", READ_BACK);
   if (!ctx) throw new Error("Canvas 2D indisponible");
   ctx.scale(pixelRatio, pixelRatio);
   ctx.textAlign = "center";
@@ -238,7 +245,7 @@ export function buildPillImage(icon: IconNode, label: string, style: PillStyle, 
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", READ_BACK);
   if (!ctx) throw new Error("Canvas 2D indisponible");
   ctx.scale(pixelRatio, pixelRatio);
 

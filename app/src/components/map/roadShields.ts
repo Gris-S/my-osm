@@ -1,4 +1,5 @@
 import type { Map as MLMap } from "maplibre-gl";
+import { READ_BACK } from "../../utils/markerImage";
 
 // ---------------------------------------------------------------------------
 // Les cartouches des numéros de route, aux couleurs de la signalisation
@@ -34,7 +35,7 @@ function drawShield(color: keyof typeof COLORS, length: number): ImageData {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const g = canvas.getContext("2d")!;
+  const g = canvas.getContext("2d", READ_BACK)!;
   const { fill, stroke } = COLORS[color];
   const r = 4 * RATIO;
   g.beginPath();
