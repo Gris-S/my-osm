@@ -236,6 +236,8 @@ export const MapView = memo(function MapView({
   // POI lus dans les tuiles : la carte en est la source, d'où une ref plutôt
   // qu'un état — ils changent à chaque déplacement et ne servent qu'ici.
   const placesRef = useRef<Place[]>([]);
+  /** Ces lieux sont-ils les résultats d'une enseigne ? Ils se dessinent alors autrement. */
+  const brandDrawnRef = useRef(false);
   const groupsRef = useLatest(groups);
   // L'enseigne cherchée ne suit pas les déplacements : la carte garde ses
   // résultats jusqu'à ce qu'on demande explicitement de rechercher ici.
@@ -377,6 +379,48 @@ export const MapView = memo(function MapView({
   // Remplace le pictogramme des arrêts par les pastilles de leurs lignes.
   // Se fait après l'affichage : la carte ne doit pas attendre le réseau, les
   // pastilles se substituent aux pictogrammes dès qu'elles arrivent.
+  /**
+   * Pousse dans la couche ce qu'on doit y voir (`placesRef`), **si cela a
+   * changé** ; dit alors vrai. `setLayoutProperty` relance le placement de tous
+   * les pictogrammes et `setData` le découpage de la couche, même à
+   * l'identique : pendant le glissement d'une navigation, la carte relisait
+   * ainsi tout, plusieurs fois par seconde, pour le même résultat.
+   *
+   * **Seul endroit qui écrit la source**, et il ne relit pas les tuiles :
+   * l'arrivée des lignes d'un arrêt redessine, rien de plus. Elle repassait par
+   * `refreshPois` (alpha.125) — une lecture complète des tuiles et une requête
+   * de plus à chaque arrivée : 1,5 s de fil principal au démarrage, mesuré.
+   */
+  const drawPois = useCallback((): boolean => {
+    const map = mapRef.current;
+    const source = map?.getSource(POI_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (!map || !source) return false;
+    const places = placesRef.current;
+    const brand = brandDrawnRef.current;
+    const signature = `${brand ? "brand" : "tiles"}|${stopLinesRef.current.size}|${places.map((place) => place.id).join(",")}`;
+    const drawn = poiDrawnRef.current;
+    if (drawn.source === source && drawn.signature === signature) return false;
+    poiDrawnRef.current = { source, signature };
+    // Chaque résultat d'enseigne doit se voir, y compris de loin : le
+    // décombrement, utile pour les commerces du quotidien, en escamoterait la
+    // moitié et donnerait l'impression qu'ils sont regroupés.
+    if (map.getLayer(POI_LAYER_ID)) {
+      map.setLayoutProperty(POI_LAYER_ID, "icon-allow-overlap", poiAllowOverlap(brand));
+      // Qui montre les pastilles, et dans quel ordre (`poiPick.ts`).
+      map.setPaintProperty(POI_LAYER_ID, "icon-opacity", poiIconsOpacity(brand, "placement"));
+    }
+    if (map.getLayer(POI_ICONS_LAYER_ID)) {
+      map.setLayoutProperty(POI_ICONS_LAYER_ID, "symbol-sort-key", poiSortKey(brand));
+      map.setPaintProperty(POI_ICONS_LAYER_ID, "icon-opacity", poiIconsOpacity(brand, "drawn"));
+    }
+    // Les pastilles de lignes de ce qu'on dessine, et d'elles seules : un
+    // changement de style vide le registre d'images, et tout redessiner
+    // d'un coup (chaque combinaison vue depuis le lancement) le figeait.
+    installLineImages(map, places.flatMap((place) => stopLinesRef.current.get(place.id) ?? []));
+    source.setData(placesToGeoJSON(places, stopLinesRef.current, brand));
+    return true;
+  }, []);
+
   const refreshStopLines = useCallback(async (map: MLMap, places: Place[]) => {
     if (map.getZoom() < CONFIG.MIN_ZOOM_FOR_LINE_ICONS) return;
     const pending = places.filter((place) => isTransitStop(place) && !stopLinesRef.current.has(place.id));
@@ -400,10 +444,7 @@ export const MapView = memo(function MapView({
     }
     if (remembered.size > 0) {
       for (const [id, lines] of remembered) stopLinesRef.current.set(id, lines);
-      // Un seul endroit écrit la source (`refreshPois`) : il repasse ici pour
-      // les arrêts qui restent à demander.
-      refreshPoisLatest.current();
-      return;
+      drawPois();
     }
     if (stops.length === 0) return;
 
@@ -431,11 +472,11 @@ export const MapView = memo(function MapView({
       );
       if (found.size === 0 || controller.signal.aborted) return;
       for (const [id, lines] of found) stopLinesRef.current.set(id, lines);
-      refreshPoisLatest.current();
+      drawPois();
     } catch {
       // Réseau indisponible : les arrêts gardent leur pictogramme de catégorie.
     }
-  }, []);
+  }, [drawPois]);
 
   // Relit les POI des tuiles couvrant la vue et les pousse dans la couche.
   // Aucun réseau : tout est déjà en mémoire, l'affichage suit le déplacement.
@@ -485,33 +526,9 @@ export const MapView = memo(function MapView({
       places = places.filter((p) => p.rawType !== replaced && !(bikesReplaced && p.rawType === "bicycle_rental"));
     }
     placesRef.current = places;
-    // **Rien à renvoyer si rien n'a changé.** `setLayoutProperty` relance le
-    // placement de tous les pictogrammes et `setData` le découpage de la couche,
-    // même à l'identique : pendant le glissement d'une navigation, la carte
-    // relisait ainsi tout, plusieurs fois par seconde, pour le même résultat.
-    const signature = `${brandQuery ? "brand" : "tiles"}|${stopLinesRef.current.size}|${places.map((place) => place.id).join(",")}`;
-    const drawn = poiDrawnRef.current;
-    if (drawn.source !== source || drawn.signature !== signature) {
-      poiDrawnRef.current = { source, signature };
-      // Chaque résultat d'enseigne doit se voir, y compris de loin : le
-      // décombrement, utile pour les commerces du quotidien, en escamoterait la
-      // moitié et donnerait l'impression qu'ils sont regroupés.
-      if (map.getLayer(POI_LAYER_ID)) {
-        map.setLayoutProperty(POI_LAYER_ID, "icon-allow-overlap", poiAllowOverlap(!!brandQuery));
-        // Qui montre les pastilles, et dans quel ordre (`poiPick.ts`).
-        map.setPaintProperty(POI_LAYER_ID, "icon-opacity", poiIconsOpacity(!!brandQuery, "placement"));
-      }
-      if (map.getLayer(POI_ICONS_LAYER_ID)) {
-        map.setLayoutProperty(POI_ICONS_LAYER_ID, "symbol-sort-key", poiSortKey(!!brandQuery));
-        map.setPaintProperty(POI_ICONS_LAYER_ID, "icon-opacity", poiIconsOpacity(!!brandQuery, "drawn"));
-      }
-      // Les pastilles de lignes de ce qu'on dessine, et d'elles seules : un
-      // changement de style vide le registre d'images, et tout redessiner
-      // d'un coup (chaque combinaison vue depuis le lancement) le figeait.
-      installLineImages(map, places.flatMap((place) => stopLinesRef.current.get(place.id) ?? []));
-      source.setData(placesToGeoJSON(places, stopLinesRef.current, !!brandQuery));
-      void refreshStopLines(map, places);
-    }
+    brandDrawnRef.current = !!brandQuery;
+    // Les lignes des arrêts ne se demandent que pour une liste qui a changé.
+    if (drawPois()) void refreshStopLines(map, places);
 
     // « Chargement » ne concerne plus qu'une chose : les tuiles de la zone qui
     // ne sont pas encore arrivées. Les POI qu'elles portent apparaîtront au fil
@@ -531,7 +548,7 @@ export const MapView = memo(function MapView({
     // Leur échec, lui, se dit.
     const gapsFailed = wantGaps && gapsRef.current.failed && gapsPending.current === null;
     onPoiStatusRef.current(tilesPending ? "loading" : gapsFailed ? "partial" : "idle");
-  }, [refreshStopLines, refreshTransitStops, refreshTileGaps, liveShowRef, liveReplacesRef, groupsRef, onViewportRef, onPoiStatusRef, brandRef]);
+  }, [drawPois, refreshStopLines, refreshTransitStops, refreshTileGaps, liveShowRef, liveReplacesRef, groupsRef, onViewportRef, onPoiStatusRef, brandRef]);
 
   // Les arrêts de Transitous arrivent après coup : la couche se relit alors.
   useEffect(() => {
