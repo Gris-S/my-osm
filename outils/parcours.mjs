@@ -3118,6 +3118,95 @@ const SCENARIOS = [
   },
 
   {
+    id: "geste-en-roulant",
+    titre: "En roulant, un doigt lent déplace la carte comme un doigt vif",
+    // Signalé le 2 décembre 2026 : pendant le guidage, la carte était « comme
+    // bloquée » — il fallait changer d'application et revenir pour la déplacer.
+    async executer() {
+      await scene();
+      // L'écoute du greffon de musique est retenue, pour lui faire dire qu'un morceau joue.
+      await js(`(()=>{const cap=window.Capacitor;if(!cap||cap.__espion)return !!cap;cap.__espion=true;window.__appels=[];window.__ecoute=null;
+        const vers=cap.toNative.bind(cap);
+        cap.toNative=(plugin,methode,options,rappel)=>{const id=vers(plugin,methode,options,rappel);
+          if(plugin==='NowPlaying'&&methode==='addListener')window.__ecoute=id;return id};
+        // Ce que le lecteur envoie : combien d'événements, et de quel poids (la pochette).
+        window.__musique={n:0,pochette:0};const depuis=cap.fromNative.bind(cap);
+        cap.fromNative=(r)=>{if(r&&r.pluginId==='NowPlaying'){window.__musique.n++;window.__musique.pochette=Math.max(window.__musique.pochette,String(r.data?.track?.artwork??'').length)}return depuis(r)};
+        return true})()`);
+      const depart = await partirEnVoiture(EVRY, CORBEIL);
+      if (!depart) return;
+      // **On roule pour de bon** : à l'arrêt la caméra ne bouge pas et tout
+      // geste passe — le premier jet de ce scénario ne prouvait donc rien.
+      await js("(()=>{window.__parcoursRouler();return true})()");
+      await dodo(6000);
+      const essai = async (libelle, duree) => {
+        let libres = 0;
+        for (let k = 0; k < 4; k++) {
+          if (auPremierPlan() !== PAQUET) return verifier(`${libelle} : MY OSM est au premier plan`, false, auPremierPlan());
+          adb("shell", "input", "swipe", "540", "1300", "380", "1120", String(duree));
+          await dodo(700);
+          if (await js("!!document.querySelector('.nav-recenter')")) libres++;
+          await cliquer(".nav-recenter");
+          await dodo(1800);
+        }
+        verifier(libelle, libres === 4, `${libres}/4 gestes ont libéré la carte`);
+      };
+      // Le déroulé d'un geste lent, image par image : sauts de caméra, doigt, début du déplacement.
+      await js(`(()=>{const m=window.__myosm.map;const j=[];window.__geste=j;const saut=m.jumpTo.bind(m);
+        m.jumpTo=(...a)=>{j.push(['saut',Math.round(performance.now())]);return saut(...a)};
+        const c=m.getCanvasContainer();for(const n of ['touchstart','touchmove','touchend','touchcancel'])c.addEventListener(n,(e)=>j.push([n,Math.round(performance.now()),Math.round(e.changedTouches[0].clientX)]),{passive:true,capture:true});
+        for(const n of ['dragstart','drag','dragend','movestart'])m.on(n,(e)=>{if(e.originalEvent)j.push(['carte:'+n,Math.round(performance.now())])});return true})()`);
+      adb("shell", "input", "swipe", "540", "1300", "380", "1120", "1500");
+      await dodo(500);
+      const deroule = JSON.parse(await js("JSON.stringify(window.__geste)"));
+      const debut = deroule.find((l) => l[0] === "touchstart")?.[1] ?? 0;
+      const resume = deroule.filter((l) => l[1] >= debut - 60 && l[1] <= debut + 260).map((l) => `${l[0]}@${l[1] - debut}${l[2] !== undefined ? ":" + l[2] : ""}`).join(" ");
+      const compte = (nom) => deroule.filter((l) => l[0] === nom).length;
+      verifier("déroulé d'un geste lent", true, `sauts ${compte("saut")}, touchmove ${compte("touchmove")}, dragstart ${compte("carte:dragstart")}, drag ${compte("carte:drag")} — ${resume}`.slice(0, 900));
+      await cliquer(".nav-recenter");
+      await dodo(1500);
+      await essai("en roulant : un geste vif libère la carte", 300);
+      await essai("en roulant : un geste lent aussi", 1500);
+
+      // Un morceau joue (dit par le greffon, ou par un vrai lecteur s'il y en a un).
+      const vrai = await attendre(".music-card:not(.is-notice)", 3000);
+      if (!vrai && (await attendreQue("!!window.__ecoute", 5000))) {
+        await js(`(()=>{window.Capacitor.fromNative({callbackId:window.__ecoute,pluginId:'NowPlaying',methodName:'addListener',save:true,success:true,
+          data:{permission:true,track:{title:'Un titre assez long pour devoir défiler dans son encart, vraiment',artist:'Gazebo',album:'',app:'Qobuz',package:'com.qobuz.music',playing:true}}});return true})()`);
+      }
+      if (!verifier("l'encart de musique paraît", await attendre(".music-card:not(.is-notice)", 6000), vrai ? "vrai lecteur" : "simulé")) return arreterGuidage();
+      await dodo(1500);
+      capture("46-geste-musique");
+      await essai("avec l'encart : un geste vif libère la carte", 300);
+      await essai("avec l'encart : un geste lent aussi", 1500);
+
+      // Le cas signalé : la musique **joue**. Un vrai lecteur seulement, son
+      // coupé le temps de l'essai, puis remis comme il était.
+      if (vrai) {
+        const enLecture = () => /state=PlaybackState \{state=PLAYING/.test(adb("shell", "dumpsys", "media_session"));
+        const volume = /volume is (\d+)/.exec(adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get"))?.[1];
+        const jouait = enLecture();
+        try {
+          adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", "0");
+          if (!jouait) await cliquer(".music-controls .is-main");
+          await dodo(2500);
+          if (verifier("la musique joue (son coupé)", enLecture())) {
+            const avant = JSON.parse(await js("JSON.stringify({...window.__musique,t:performance.now()})"));
+            await essai("musique en lecture : un geste vif libère la carte", 300);
+            await essai("musique en lecture : un geste lent aussi", 1500);
+            const apres = JSON.parse(await js("JSON.stringify({...window.__musique,t:performance.now()})"));
+            verifier("ce que le lecteur a envoyé pendant ce temps", true,
+              `${apres.n - avant.n} événements en ${Math.round((apres.t - avant.t) / 1000)} s, pochette de ${Math.round(apres.pochette / 1024)} ko`);
+          }
+        } finally {
+          if (!jouait && enLecture()) adb("shell", "input", "keyevent", "127");
+          if (volume) adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", volume);
+        }
+      }
+      await arreterGuidage();
+    },
+  },
+  {
     id: "incident-trafic",
     titre: "Toucher un incident du calque Trafic dit ce que c'est",
     // 2 décembre 2026 : toucher une pastille d'incident ouvrait l'adresse du point.

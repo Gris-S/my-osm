@@ -24,6 +24,19 @@ export const NAV_GLIDE_MAX_MS = 1500;
 export const NAV_GLIDE_JUMP_METERS = 250;
 
 /**
+ * Tant qu'un doigt est posé sur la carte, la boucle de glissement ne déplace
+ * pas la caméra — pendant ce délai au plus.
+ *
+ * **Chaque `jumpTo` remet à zéro les gestes de MapLibre** (`stop()`), qui
+ * ignore alors le doigt jusqu'à ce qu'il se repose. En roulant, à trente sauts
+ * par seconde, le déplacement ne commençait donc jamais : la carte ne se
+ * laissait reprendre qu'à l'arrêt (signalé le 2 décembre 2026 ; scénario
+ * `geste-en-roulant`, 0 geste sur 24 avant). Le délai n'est qu'un filet : un
+ * doigt dont la fin n'arriverait jamais ne doit pas figer le suivi.
+ */
+export const NAV_TOUCH_HOLD_MS = 3000;
+
+/**
  * **60 images par seconde au plus** pendant la navigation (demande explicite :
  * le téléphone chauffait). La caméra n'est plus menée par `easeTo`, qui suit la
  * fréquence de l'écran — 120 Hz sur un Pixel 8, donc cent vingt rendus WebGL de

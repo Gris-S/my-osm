@@ -45,7 +45,7 @@ import { applySavedPins, SAVED_PINS_LAYER_ID } from "./map/savedPins";
 import { GEOFILE_TRACE, SAVED_TRACE, runTrace, tracksFeature, useTrace } from "./map/traces";
 import { applyLive, pickLive, useBikesModeEnabled, useFuelLayerOn, useFuelModeEnabled, useLiveLayer, useShowingChargers, type LiveItem } from "../live";
 import { STOP_COLOR, pinElement, waypointPinElement, streetViewElement, dotElement, choiceBubbleElement, incidentElement, navArrowElement } from "./map/markers";
-import { NAV_GLIDE_MIN_MS, NAV_GLIDE_MAX_MS, NAV_GLIDE_JUMP_METERS, NAV_FRAME_SLACK_MS, navTuning, subscribeNavTuning, NAV_CAMERA_EASE_MS, type NavCameraPose, type NavGlide, idleGlide, shortestTurn, lerp, easeInOut, samePose } from "./map/navGlide";
+import { NAV_GLIDE_MIN_MS, NAV_GLIDE_MAX_MS, NAV_GLIDE_JUMP_METERS, NAV_TOUCH_HOLD_MS, NAV_FRAME_SLACK_MS, navTuning, subscribeNavTuning, NAV_CAMERA_EASE_MS, type NavCameraPose, type NavGlide, idleGlide, shortestTurn, lerp, easeInOut, samePose } from "./map/navGlide";
 import { setMapBearing } from "./map/bearing";
 import { distance } from "../navigation/geo";
 
@@ -216,6 +216,9 @@ export const MapView = memo(function MapView({
   const navMarkerRef = useRef<maplibregl.Marker | null>(null);
   // Le glissement en cours de la flèche et de la caméra (voir `NavGlide`).
   const navGlideRef = useRef<NavGlide>(idleGlide());
+  // L'instant où un doigt s'est posé sur la carte pendant un guidage, 0 sinon
+  // (voir `NAV_TOUCH_HOLD_MS`).
+  const mapTouchedAtRef = useRef(0);
   // Le cap de la boussole, et l'angle continu où le cône a été tourné.
   const compassRef = useRef<number | null>(null);
   const coneAngleRef = useRef<number | null>(null);
@@ -1294,7 +1297,9 @@ export const MapView = memo(function MapView({
 
     let tc = 1;
     const { camFrom: from, camTo: to } = glide;
-    if (from && to) {
+    // Un doigt sur la carte : la caméra l'attend (voir `NAV_TOUCH_HOLD_MS`).
+    const held = mapTouchedAtRef.current > 0 && time - mapTouchedAtRef.current < NAV_TOUCH_HOLD_MS;
+    if (from && to && !held) {
       tc = Math.min(1, Math.max(0, (time - glide.camStartedAt) / Math.max(1, glide.endsAt - glide.camStartedAt)));
       const k = glide.camEase ? easeInOut(tc) : tc;
       // `jumpTo` : un seul rendu par image, sans animation propre à MapLibre.
@@ -1609,6 +1614,14 @@ export const MapView = memo(function MapView({
       navGlideRef.current.camTo = null;
       onNavigationPanRef.current();
     };
+    // Le doigt posé, avant tout geste reconnu : la boucle de glissement cesse
+    // de déplacer la caméra, sans quoi le geste ne commencerait jamais.
+    const surface = map.getCanvasContainer();
+    const touched = (event: TouchEvent) => {
+      mapTouchedAtRef.current = event.targetTouches.length > 0 ? performance.now() : 0;
+    };
+    const TOUCHES = ["touchstart", "touchend", "touchcancel"] as const;
+    for (const name of TOUCHES) surface.addEventListener(name, touched, { passive: true });
     map.on("dragstart", notify);
     map.on("rotatestart", notify);
     // La fin du geste aussi : le recentrage automatique de la voiture compte
@@ -1619,6 +1632,8 @@ export const MapView = memo(function MapView({
     map.on("zoomstart", notify);
     map.on("zoomend", notify);
     return () => {
+      for (const name of TOUCHES) surface.removeEventListener(name, touched);
+      mapTouchedAtRef.current = 0;
       map.off("dragstart", notify);
       map.off("rotatestart", notify);
       map.off("dragend", notify);

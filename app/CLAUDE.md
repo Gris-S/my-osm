@@ -882,6 +882,14 @@ annulerait l'intérêt du découpage.
     que cela ne se voie pas.
   - Un geste sur la carte **lâche la caméra tout de suite** (`camTo = null`
     dans l'écoute du geste), sans attendre que le guidage l'apprenne.
+  - **Un doigt posé sur la carte suspend les sauts de caméra** (`mapTouchedAtRef`,
+    `NAV_TOUCH_HOLD_MS`, alpha.128). Chaque `jumpTo` appelle `stop()`, qui remet
+    à zéro les gestes de MapLibre : le doigt est ensuite ignoré jusqu'à ce qu'il
+    se repose. En roulant, le déplacement ne commençait donc **jamais** — la
+    carte ne se laissait reprendre qu'à l'arrêt (0 geste sur 24 au scénario
+    `geste-en-roulant`, qui doit **faire rouler** la voiture simulée pour
+    prouver quoi que ce soit). Ne pas retirer cette attente, et ne pas ajouter
+    de `jumpTo`/`easeTo` répété ailleurs pendant qu'un doigt est posé.
   - **Aucun `easeTo` non plus pour les recadrages sans glissement** (saut,
     zoom, reprise du suivi, arrêt) : `easeNavCamera` passe par la même boucle,
     amortie, et **ne fait rien si la caméra est déjà à la pose demandée**
