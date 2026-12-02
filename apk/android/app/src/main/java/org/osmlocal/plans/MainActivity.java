@@ -6,8 +6,6 @@ import android.provider.OpenableColumns;
 import android.net.Uri;
 import android.os.Bundle;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 
 import androidx.core.view.WindowCompat;
@@ -56,15 +54,13 @@ public class MainActivity extends BridgeActivity {
         return new Intent(Intent.ACTION_VIEW, Uri.parse("myosm-share:?text=" + Uri.encode(body)));
     }
 
-    /** Au-delà, le fichier n'est pas lu (`GEO_FILE_MAX_CHARS` côté page). */
-    private static final int MAX_FILE_BYTES = 20_000_000;
-
     /**
-     * Un fichier ouvert ou partagé vers MY OSM (`content://`) : il est lu tout
-     * de suite, tant que la permission de l'expéditeur vaut, rangé dans
-     * `IncomingFilePlugin`, et l'intention devient `myosm-file:?name=…`, qui
-     * prend le chemin des liens (`app/src/services/incoming.ts`). `null` si ce
-     * n'est pas un fichier, ou s'il ne se lit pas.
+     * Un fichier ouvert ou partagé vers MY OSM (`content://`) : sa lecture est
+     * lancée tout de suite, tant que la permission de l'expéditeur vaut, par
+     * `IncomingFilePlugin` — **hors du fil principal** : jusqu'à 20 Mo, parfois
+     * derrière un fournisseur lent, elle gelait l'écran à l'ouverture. L'intention
+     * devient `myosm-file:?name=…`, qui prend le chemin des liens
+     * (`app/src/services/incoming.ts`). `null` si ce n'est pas un fichier.
      */
     @SuppressWarnings("deprecation")
     private Intent asFileIntent(Intent intent) {
@@ -79,19 +75,12 @@ public class MainActivity extends BridgeActivity {
         } catch (RuntimeException ignored) {
             // Sans nom : la page en donnera un.
         }
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) return null;
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                bytes.write(buffer, 0, read);
-                if (bytes.size() > MAX_FILE_BYTES) return null;
+        final Uri file = uri;
+        IncomingFilePlugin.hold(name == null ? "" : name, () -> {
+            try (InputStream input = getContentResolver().openInputStream(file)) {
+                return input == null ? null : IncomingFilePlugin.text(input, IncomingFilePlugin.MAX_FILE_BYTES);
             }
-            IncomingFilePlugin.hold(name == null ? "" : name, bytes.toString("UTF-8"));
-        } catch (IOException | SecurityException refused) {
-            return null;
-        }
+        });
         return new Intent(Intent.ACTION_VIEW, Uri.parse("myosm-file:?name=" + Uri.encode(name == null ? "" : name)));
     }
 
