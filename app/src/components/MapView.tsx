@@ -41,6 +41,7 @@ import { followConnectivity, installOfflineTiles, offlineTransformRequest } from
 import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
 import { subscribeCompass } from "../navigation/compass";
 import { useLatest } from "../hooks/useLatest";
+import { applySavedPins, SAVED_PINS_LAYER_ID } from "./map/savedPins";
 import { applyLive, pickLive, useBikesModeEnabled, useFuelLayerOn, useFuelModeEnabled, useLiveLayer, useShowingChargers, type LiveItem } from "../live";
 import { STOP_COLOR, pinElement, waypointPinElement, streetViewElement, dotElement, choiceBubbleElement, incidentElement, navArrowElement } from "./map/markers";
 import { NAV_GLIDE_MIN_MS, NAV_GLIDE_MAX_MS, NAV_GLIDE_JUMP_METERS, NAV_FRAME_SLACK_MS, navTuning, subscribeNavTuning, NAV_CAMERA_EASE_MS, type NavCameraPose, type NavGlide, idleGlide, shortestTurn, lerp, easeInOut, samePose } from "./map/navGlide";
@@ -215,7 +216,6 @@ export const MapView = memo(function MapView({
   const userTouchedRef = useRef(false);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const stopMarkersRef = useRef<maplibregl.Marker[]>([]);
-  const savedMarkersRef = useRef<maplibregl.Marker[]>([]);
   const streetMarkerRef = useRef<maplibregl.Marker | null>(null);
   // Navigation guidée : le repère du marcheur, et le rappel qui prévient qu'il
   // a repris la carte en main.
@@ -246,6 +246,7 @@ export const MapView = memo(function MapView({
   onAttributionRef.current = onAttributionChange;
   const onSelectSavedRef = useRef(onSelectSaved);
   onSelectSavedRef.current = onSelectSaved;
+  const savedPlacesRef = useLatest(savedPlaces);
   // POI lus dans les tuiles : la carte en est la source, d'où une ref plutôt
   // qu'un état — ils changent à chaque déplacement et ne servent qu'ici.
   const placesRef = useRef<Place[]>([]);
@@ -751,6 +752,15 @@ export const MapView = memo(function MapView({
     map.on("rotate", () => setMapBearing(Math.round(map.getBearing())));
 
     map.on("click", (e: MapMouseEvent) => {
+      // Un lieu enregistré d'abord : son repère est dessiné par-dessus tout.
+      if (map.getLayer(SAVED_PINS_LAYER_ID)) {
+        const pin = map.queryRenderedFeatures(e.point, { layers: [SAVED_PINS_LAYER_ID] })[0];
+        const saved = pin && savedPlacesRef.current.find((place) => place.id === pin.properties?.id);
+        if (saved) {
+          onSelectSavedRef.current(saved);
+          return;
+        }
+      }
       // Une station en direct d'abord : son étiquette est dessinée par-dessus
       // tout le reste. Pas pendant qu'une question d'itinéraire est posée.
       const livePick = pickingRef.current ? null : pickLive(map, e.point);
@@ -1071,33 +1081,19 @@ export const MapView = memo(function MapView({
     streetMarkerRef.current.setRotation(streetPosition.bearing ?? 0);
   }, [streetPosition]);
 
-  // Marqueurs des lieux enregistrés. Ils sont peu nombreux — quelques dizaines
-  // au plus — d'où des marqueurs du DOM plutôt qu'une couche de plus : ils
-  // survivent aux changements de style sans avoir à être réinstallés.
+  // Les lieux enregistrés et les points d'un fichier ouvert : un calque de la
+  // carte (`savedPins.ts`), reposé après chaque changement de fond.
   useEffect(() => {
     const map = mapRef.current;
-    for (const marker of savedMarkersRef.current) marker.remove();
-    savedMarkersRef.current = [];
     if (!map) return;
-
-    for (const place of savedPlaces) {
-      const element = pinElement(place.color);
-      element.classList.add("is-saved");
-      element.addEventListener("click", (event) => {
-        // Sans cela, le clic traverse jusqu'à la carte, qui le prend pour un
-        // clic dans le vide et referme la fiche qu'on vient d'ouvrir.
-        event.stopPropagation();
-        onSelectSavedRef.current(place);
-      });
-      const marker = new maplibregl.Marker({ element, anchor: "bottom" })
-        .setLngLat([place.lon, place.lat])
-        .addTo(map);
-      savedMarkersRef.current.push(marker);
-    }
-
+    const put = () => applySavedPins(map, savedPlaces);
+    // `isStyleLoaded` reste faux tant que des tuiles arrivent : on attend alors `idle`.
+    if (styleReady(map)) put();
+    else map.once("idle", put);
+    map.on("style.load", put);
     return () => {
-      for (const marker of savedMarkersRef.current) marker.remove();
-      savedMarkersRef.current = [];
+      map.off("idle", put);
+      map.off("style.load", put);
     };
   }, [savedPlaces]);
 

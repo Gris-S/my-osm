@@ -2776,12 +2776,16 @@ ce qui est relu** — un dossier sans identifiant ou un lieu sans coordonnées e
   appel ne puisse contourner la règle. La suppression des autres dossiers
   **passe par une confirmation** qui nomme le dossier et compte ses lieux : ce
   qu'il contient représente parfois des mois de repérages.
-- Les points enregistrés sont dessinés par des **marqueurs du DOM**
-  (`MapView`), comme le départ et l'arrivée d'un itinéraire, et non par une
-  couche de plus : ils sont quelques dizaines au plus, et survivent ainsi aux
-  changements de style sans réinstallation. Leur clic **arrête la propagation**,
-  sinon la carte le prend pour un clic dans le vide et referme la fiche qui
-  vient de s'ouvrir.
+- Les points enregistrés sont dessinés par **un calque de la carte**
+  (`map/savedPins.ts`, depuis le 2 décembre 2026), et non plus par des
+  marqueurs du DOM : les points d'un fichier ouvert passent par le même chemin,
+  rien ne les plafonne, et MapLibre replaçait un élément par point à chaque
+  image d'un déplacement. Le calque est **reposé à chaque `style.load`** (le
+  style l'emporte) et remonté au-dessus de tout ; son toucher est traité **en
+  premier** dans le clic de la carte, qui s'arrête là — sinon il serait pris
+  pour un clic dans le vide et refermerait la fiche qui vient de s'ouvrir. Le
+  départ, les étapes et l'arrivée d'un itinéraire, dix-sept au plus, restent
+  des marqueurs du DOM.
 
 ### Ce que les tuiles ne transportent pas (`services/tileGaps.ts`, 30 septembre 2026)
 
