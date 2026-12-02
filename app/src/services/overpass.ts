@@ -5,6 +5,7 @@ import { groupFromTags } from "../filters";
 import { matchesBrand } from "./geocode";
 import { osmFetch, type NativeInit } from "./native";
 import { normalizeText } from "../search/textMatch";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Détails d'un lieu, demandés pour ce seul lieu à l'ouverture de sa fiche.
@@ -48,6 +49,8 @@ export function isOsmRef(id: string): boolean {
 // Les détails d'un lieu ne changent pas d'une ouverture à l'autre : on garde
 // la réponse pour que rouvrir une fiche déjà consultée soit instantané.
 const cache = new Map<string, PlaceDetails>();
+/** Fiches gardées en mémoire ; au-delà, les plus anciennes sont relues. */
+const DETAILS_MAX = 200;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -404,7 +407,7 @@ export async function getPlaceDetails(id: string, signal?: AbortSignal): Promise
   // Overpass. C'est le bénéfice le plus visible du hors ligne en usage normal.
   const offline = await getOfflineDetails(id);
   if (offline) {
-    cache.set(id, offline);
+    setCapped(cache, id, offline, DETAILS_MAX);
     return offline;
   }
 
@@ -429,6 +432,6 @@ export async function getPlaceDetails(id: string, signal?: AbortSignal): Promise
   if (!tags) return null;
 
   const details = detailsFromTags(tags);
-  cache.set(id, details);
+  setCapped(cache, id, details, DETAILS_MAX);
   return details;
 }

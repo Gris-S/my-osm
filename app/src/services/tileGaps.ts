@@ -3,6 +3,7 @@ import { fetchTaggedPlaces } from "./overpass";
 import { readPersistent, writePersistent } from "../transport/persistentCache";
 import { tileBounds, tileKey, tilesForBbox, type ViewBbox } from "../transport/tiles";
 import { groupFromTags, type FilterGroupId } from "../filters";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Ce que les tuiles de la carte ne transportent pas.
@@ -90,6 +91,8 @@ const TTL_MS = 7 * 24 * 3600 * 1000;
 const RETRY_MS = 60 * 1000;
 const RANK = 150;
 
+/** Cases gardées en mémoire ; les autres se relisent du stockage du téléphone. */
+const MEMORY_MAX = 300;
 const memory = new Map<string, Place[]>();
 const failedAt = new Map<string, number>();
 
@@ -200,7 +203,7 @@ function requestBatch(batch: ReturnType<typeof cellsFor>): void {
           return null;
         }
         const places = found.filter((place) => inCell(place, bounds[index])).map((place) => ({ ...place, rank: RANK }));
-        memory.set(key, places);
+        setCapped(memory, key, places, MEMORY_MAX);
         failedAt.delete(key);
         void writePersistent(`gaps:v1:${key}`, places, TTL_MS);
         return places;
@@ -234,7 +237,7 @@ export async function loadTileGaps(
     const key = tileKey(cell);
     const known = memory.get(key) ?? (await readPersistent<Place[]>(`gaps:v1:${key}`));
     if (known) {
-      memory.set(key, known);
+      setCapped(memory, key, known, MEMORY_MAX);
       places.push(...known);
     } else if (inflight.has(key)) {
       pending.push(inflight.get(key)!);

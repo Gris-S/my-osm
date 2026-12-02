@@ -8,6 +8,7 @@ import { mapFocus } from "../search/mapFocus";
 import { proximityScale, rankResults, type LocalMatch } from "../search/rank";
 import { textScore } from "../search/textMatch";
 import type { LonLat, Place } from "../types";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Recherche de lieux et d'adresses. Partagée par la barre de recherche
@@ -46,8 +47,7 @@ function cached(key: string): Place[] | null {
   return hit.places;
 }
 function store(key: string, places: Place[]): void {
-  cache.set(key, { at: Date.now(), places });
-  if (cache.size > CONFIG.SEARCH_CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  setCapped(cache, key, { at: Date.now(), places }, CONFIG.SEARCH_CACHE_SIZE);
 }
 
 /** Emprise `[sud, ouest, nord, est]` d'un carré de `meters` de demi-côté. */

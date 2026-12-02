@@ -1,6 +1,7 @@
 import { CONFIG } from "../config";
 import type { LonLat } from "../types";
 import type { TranslationKey } from "../i18n";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Météo, qualité de l'air, pollens et vigilance.
@@ -77,6 +78,9 @@ function hasVigilanceKey(): boolean {
 
 // --- Cache -----------------------------------------------------------------
 
+/** Endroits gardés par cache : au-delà, les plus anciens sont oubliés. */
+const CACHE_MAX = 50;
+
 interface CacheEntry<T> {
   at: number;
   value: T;
@@ -133,7 +137,7 @@ export async function getWeather(coords: LonLat, signal?: AbortSignal): Promise<
     wind: current.wind_speed_10m ?? 0,
     humidity: current.relative_humidity_2m ?? 0,
   };
-  weatherCache.set(key, { at: Date.now(), value: weather });
+  setCapped(weatherCache, key, { at: Date.now(), value: weather }, CACHE_MAX);
   return weather;
 }
 
@@ -222,7 +226,7 @@ export async function getAirQuality(coords: LonLat, signal?: AbortSignal): Promi
     }).sort((a, b) => b.value - a.value),
   };
 
-  airCache.set(key, { at: Date.now(), value: report });
+  setCapped(airCache, key, { at: Date.now(), value: report }, CACHE_MAX);
   return report;
 }
 
@@ -256,7 +260,7 @@ export async function getArea(coords: LonLat, signal?: AbortSignal): Promise<Are
       city: properties?.city,
       department: citycode.startsWith("97") ? citycode.slice(0, 3) : citycode.slice(0, 2) || undefined,
     };
-    areaCache.set(key, { at: Date.now(), value: area });
+    setCapped(areaCache, key, { at: Date.now(), value: area }, CACHE_MAX);
     return area;
   } catch {
     // Hors de France, ou service muet : on se passe du nom et des alertes.
@@ -379,6 +383,6 @@ export async function getVigilance(department: string, signal?: AbortSignal): Pr
       return [{ phenomenon: PHENOMENA[id] ?? "vigilance.other", ...color }];
     });
 
-  vigilanceCache.set(department, { at: Date.now(), value: alerts });
+  setCapped(vigilanceCache, department, { at: Date.now(), value: alerts }, CACHE_MAX);
   return alerts;
 }

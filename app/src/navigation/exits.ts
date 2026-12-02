@@ -1,6 +1,7 @@
 import { capabilityAt } from "../transport/registry";
 import type { LonLat } from "../types";
 import { distance } from "./geo";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Par quelle sortie quitter une station.
@@ -91,7 +92,7 @@ async function exitsNear(stop: LonLat, signal?: AbortSignal): Promise<StationExi
     return [{ number: number || null, name: (record.accname ?? "").trim(), coord }];
   });
 
-  cache.set(key(stop), exits);
+  setCapped(cache, key(stop), exits, 100);
   return exits;
 }
 

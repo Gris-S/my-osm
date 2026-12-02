@@ -3,6 +3,7 @@ import { hasIdfmKey } from "./idfm";
 import type { LonLat } from "../types";
 import { t } from "../i18n";
 import type { TransitJourney, TransitLeg, TransitLegKind, TransitLine, TransitStop } from "../transport/journeyView";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Itinéraires en transports en commun.
@@ -323,7 +324,9 @@ export async function getJourneysBetween(
 
   const journeys = journeysFromNavitia(data.journeys);
 
-  cache.set(key, { at: Date.now(), value: journeys });
+  // Un trajet pèse lourd (son tracé), et l'heure fait partie de la clé : sans
+  // plafond, chaque recherche restait en mémoire jusqu'à la fermeture.
+  setCapped(cache, key, { at: Date.now(), value: journeys }, 20);
   return journeys;
 }
 
@@ -401,6 +404,6 @@ export async function getNextDepartures(
     })
     .filter((departure): departure is NextDeparture => departure !== null && departure.at > after);
 
-  departuresCache.set(key, { at: Date.now(), value: departures });
+  setCapped(departuresCache, key, { at: Date.now(), value: departures }, 100);
   return departures;
 }

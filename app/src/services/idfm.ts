@@ -3,6 +3,7 @@ import type { Place } from "../types";
 import { t } from "../i18n";
 import { distance as distanceMeters } from "../navigation/geo";
 import { normalizeText } from "../search/textMatch";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Prochains passages des transports franciliens.
@@ -658,6 +659,6 @@ export async function getDepartures(
   const order: TransitMode[] = ["metro", "rer", "train", "tram", "bus", "other"];
   lines.sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || a.label.localeCompare(b.label, "fr", { numeric: true }));
 
-  departuresCache.set(cacheKey, { at: Date.now(), lines });
+  setCapped(departuresCache, cacheKey, { at: Date.now(), lines }, 100);
   return lines;
 }

@@ -1,4 +1,5 @@
 import type { LineChip } from "../utils/markerImage";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Les lignes lues à un arrêt, pour les pastilles de la carte.
@@ -27,9 +28,7 @@ export function rememberStopLines(placeId: string, lines: LineChip[]): void {
   if (chips.length === 0) return;
   const known = stops.get(placeId);
   if (known && known.map((chip) => chip.label).join("|") === chips.map((chip) => chip.label).join("|")) return;
-  stops.delete(placeId);
-  stops.set(placeId, chips);
-  if (stops.size > MAX_STOPS) stops.delete(stops.keys().next().value as string);
+  setCapped(stops, placeId, chips, MAX_STOPS);
   listeners.forEach((listener) => listener());
 }
 

@@ -3,6 +3,7 @@ import { FILTER_GROUPS, groupFromTags, type FilterGroupId } from "../filters";
 import type { Place } from "../types";
 import { distance as metersBetween } from "../navigation/geo";
 import { normalizeText, normalizedTextScore } from "../search/textMatch";
+import { setCapped } from "../utils/capped";
 
 // ---------------------------------------------------------------------------
 // Les commerces affichés sur la carte viennent des **tuiles vectorielles du
@@ -132,14 +133,7 @@ const SEEN_LIMIT = 20000;
 function remember(id: string, entry: { place: Place; rank: number }) {
   // Une réinsertion remet l'entrée en fin de file : les POI revus survivent aux
   // POI oubliés depuis longtemps.
-  seen.delete(id);
-  seen.set(id, entry);
-  if (seen.size > SEEN_LIMIT) {
-    for (const key of seen.keys()) {
-      seen.delete(key);
-      if (seen.size <= SEEN_LIMIT) break;
-    }
-  }
+  setCapped(seen, id, entry, SEEN_LIMIT);
 }
 
 /**
