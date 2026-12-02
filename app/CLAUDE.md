@@ -4398,9 +4398,10 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
 - **Un lieu des tuiles déjà lu n'est pas reconverti** (`collectTilePois`,
   alpha.127) : la même tuile est relue à chaque déplacement et à chaque tuile
   reçue. Il se reprend dans `seen` par son identifiant OSM et n'est reposé en
-  fin de file qu'à l'approche du plafond (`SEEN_TOUCH_FROM`). Conséquence
-  voulue : un lieu renommé dans les tuiles garde son ancien nom jusqu'au
-  prochain lancement.
+  fin de file qu'à l'approche du plafond (`SEEN_TOUCH_FROM`). **Son rang, lui,
+  suit la dernière lecture** : Planetiler le calcule par tuile, il change donc
+  avec le zoom de celle qu'on lit. Conséquence voulue : un lieu renommé dans
+  les tuiles garde son ancien nom jusqu'au prochain lancement.
 - **Le titre défilant de la carte de musique avance pixel par pixel**
   (`steps(n)` posé par `Marquee`, alpha.127). Glissé en continu, il faisait
   recomposer tout l'écran 70 à 80 fois par seconde pendant le guidage, carte

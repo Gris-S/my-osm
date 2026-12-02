@@ -208,10 +208,15 @@ export function collectTilePois(map: MLMap, { groups, showBusStops, bbox, limit 
     // démarrage à Paris (profil du 2 décembre 2026).
     const ref = osmRef(feature.id);
     const known = ref ? seen.get(ref) : undefined;
-    if (known) {
-      fresh.set(ref!, known);
+    if (ref && known) {
+      // Le rang, lui, suit la dernière lecture : il est calculé par tuile et
+      // change donc avec le zoom de celle qu'on lit.
+      const read = feature.properties?.rank;
+      const rank = typeof read === "number" ? read : 999;
+      const entry = rank === known.rank ? known : { place: { ...known.place, rank }, rank };
+      fresh.set(ref, entry);
       // L'ordre du souvenir ne sert qu'à l'éviction : inutile loin du plafond.
-      if (seen.size > SEEN_TOUCH_FROM) remember(ref!, known);
+      if (entry !== known || seen.size > SEEN_TOUCH_FROM) remember(ref, entry);
       continue;
     }
     const place = featureToPlace(feature);

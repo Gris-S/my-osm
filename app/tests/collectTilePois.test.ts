@@ -6,9 +6,12 @@ import { collectTilePois } from "../src/services/tilePois";
 // (2 décembre 2026 : sa géométrie était redécodée à chaque déplacement).
 it("reprend tel quel un lieu déjà lu, sans relire sa géométrie", () => {
   let decoded = 0;
+  let rank = 3;
   const feature = (id: number, name: string, lon: number) => ({
     id,
-    properties: { name, class: "bakery", subclass: "bakery", rank: 3 },
+    get properties() {
+      return { name, class: "bakery", subclass: "bakery", rank };
+    },
     get geometry() {
       decoded++;
       return { type: "Point", coordinates: [lon, 48.86] };
@@ -26,4 +29,10 @@ it("reprend tel quel un lieu déjà lu, sans relire sa géométrie", () => {
   const second = collectTilePois(map, options);
   expect(decoded).toBe(2);
   expect(second.map((place) => place.id).sort()).toEqual(first.map((place) => place.id).sort());
+
+  // Le rang dépend du zoom de la tuile lue : il suit la dernière lecture.
+  rank = 1;
+  const third = collectTilePois(map, options);
+  expect(decoded).toBe(2);
+  expect(third.map((place) => place.rank)).toEqual([1, 1]);
 });

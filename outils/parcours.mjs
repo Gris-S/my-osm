@@ -2508,6 +2508,28 @@ const SCENARIOS = [
       capture("29-trajet-interrompu");
       await js("(()=>{const b=document.querySelector('.trip-summary-close');if(b)b.click();return true})()");
       await dodo(1000);
+      await js("(()=>{const b=document.querySelector('[aria-label=\"Close the directions\"]');if(b)b.click();return true})()");
+      await dodo(1000);
+
+      // 3. L'appli quitte l'écran en route : le trajet est écrit aussitôt, et la
+      // fiche de fin réécrit la même entrée (2 décembre 2026 — Android pouvait
+      // tuer l'appli en arrière-plan et le trajet était perdu).
+      const enRoute = await combienDeTrajets();
+      raté = await lancer();
+      if (!verifier("le guidage à pied repart une troisième fois", raté === "", raté)) return;
+      await js("(()=>{window.__parcoursRouler&&window.__parcoursRouler();return true})()");
+      await dodo(75_000);
+      adb("shell", "input", "keyevent", "3");
+      await dodo(4000);
+      adb("shell", "monkey", "-p", PAQUET, "-c", "android.intent.category.LAUNCHER", "1");
+      await dodo(3000);
+      verifier("quitter l'écran écrit le trajet en cours", (await combienDeTrajets()) === enRoute + 1, `${enRoute} → ${await combienDeTrajets()}`);
+      await cliquer(".nav-stop");
+      verifier("la fiche de fin paraît encore", await attendre(".trip-summary", 8000));
+      await dodo(1500);
+      verifier("la fin réécrit la même entrée, pas une seconde", (await combienDeTrajets()) === enRoute + 1, `${enRoute} → ${await combienDeTrajets()}`);
+      await js("(()=>{const b=document.querySelector('.trip-summary-close');if(b)b.click();return true})()");
+      await dodo(1000);
     },
   },
   {
@@ -3090,6 +3112,31 @@ const SCENARIOS = [
     },
   },
 
+  {
+    id: "incident-trafic",
+    titre: "Toucher un incident du calque Trafic dit ce que c'est",
+    // 2 décembre 2026 : toucher une pastille d'incident ouvrait l'adresse du point.
+    async executer() {
+      await scene();
+      await js("(()=>{localStorage.setItem('osm-local:traffic','1');return true})()");
+      await recharger();
+      await connecter();
+      await carteVers(2.3488, 48.8534, 11); // Paris et son périphérique : il s'y trouve toujours un chantier
+      const libres = `(()=>{const m=window.__myosm?.map;if(!m||!m.getLayer('traffic-event-layer'))return [];
+        const h=innerHeight,w=innerWidth;return m.queryRenderedFeatures([[w*0.15,h*0.3],[w*0.75,h*0.7]],{layers:['traffic-event-layer']})})()`;
+      if (!verifier("des incidents sont à l'écran", await attendreQue(`${libres}.length>0`, 45_000))) return;
+      await dodo(2000);
+      const densite = await js("window.devicePixelRatio");
+      const cible = await js(`(()=>{const f=${libres}[0];if(!f)return null;const p=window.__myosm.map.project(f.geometry.coordinates);
+        return {x:p.x,y:p.y,nature:String(f.properties.kind)}})()`);
+      if (!verifier("un incident est visé", cible !== null, cible ? cible.nature : "")) return;
+      adb("shell", "input", "tap", String(Math.round(cible.x * densite)), String(Math.round(cible.y * densite)));
+      const bulle = (await attendre(".traffic-popup", 6000)) ? await texte(".traffic-popup") : null;
+      verifier("la bulle dit sa nature", !!bulle && bulle.trim().length > 3, (bulle ?? "pas de bulle").replace(/\s+/g, " ").slice(0, 160));
+      verifier("aucune fiche d'adresse ne s'ouvre à la place", !(await js("!!document.querySelector('.sheet')")));
+      capture("45-incident-trafic");
+    },
+  },
   {
     id: "arret-voiture",
     titre: "Ce qui redessine la carte, voiture à l'arrêt",
