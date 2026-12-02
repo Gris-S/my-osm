@@ -10,7 +10,7 @@ import { LIQUID_FUELS } from "./fuel";
 import { ageOf, fullPrice, isStale } from "./format";
 import { CHARGER_ICON, FAST_KW, FUEL_ICON, LIVE_COLORS, bikeColor } from "./layers";
 import { useFuelType } from "./settings";
-import type { LiveItem } from "./useLiveLayer";
+import { useLiveItems, type LiveItem } from "./useLiveLayer";
 
 // ---------------------------------------------------------------------------
 // La fiche d'une station en direct : vélos, carburants ou borne.
@@ -23,8 +23,6 @@ import type { LiveItem } from "./useLiveLayer";
 
 interface LiveSheetProps {
   item: LiveItem;
-  /** Les autres stations de la zone : « le moins cher du coin » se compare à elles. */
-  nearbyFuel: FuelStation[];
   onClose: () => void;
   onRoute: () => void;
   onHeightChange: (height: number) => void;
@@ -52,7 +50,7 @@ function useAge() {
   };
 }
 
-export function LiveSheet({ item, nearbyFuel, onClose, onRoute, onHeightChange }: LiveSheetProps) {
+export function LiveSheet({ item, onClose, onRoute, onHeightChange }: LiveSheetProps) {
   const { t } = useI18n();
   const sheetRef = useRef<HTMLDivElement>(null);
   useBackClose(true, onClose);
@@ -76,7 +74,7 @@ export function LiveSheet({ item, nearbyFuel, onClose, onRoute, onHeightChange }
         <X size={18} />
       </button>
       {item.kind === "bike" && <BikeBody station={item.station} />}
-      {item.kind === "fuel" && <FuelBody station={item.station} nearby={nearbyFuel} />}
+      {item.kind === "fuel" && <FuelBody station={item.station} />}
       {item.kind === "charger" && <ChargerBody charger={item.charger} />}
       <div className="sheet-actions">
         <button className="sheet-action-primary" onClick={onRoute}>
@@ -141,8 +139,12 @@ function BikeBody({ station: s }: { station: BikeStation }) {
   );
 }
 
-function FuelBody({ station: s, nearby }: { station: FuelStation; nearby: FuelStation[] }) {
+function FuelBody({ station: s }: { station: FuelStation }) {
   const { t } = useI18n();
+  // Les autres stations de la zone : « le moins cher du coin » se compare à
+  // elles. Lues ici : passées par `App`, elles le redessinaient en entier à
+  // chaque relevé du calque, fiche ouverte ou non.
+  const nearby = useLiveItems().flatMap((other) => (other.kind === "fuel" ? [other.station] : []));
   const age = useAge();
   const mine = useFuelType();
   const sold = LIQUID_FUELS.filter((fuel) => s.prices[fuel]);

@@ -152,6 +152,9 @@ function chargerFeatures(map: MLMap, chargers: Charger[]): GeoJSON.Feature[] {
   });
 }
 
+/** Ce que chaque source a reçu en dernier. Une source recréée (changement de style) repart de rien. */
+const sent = new WeakMap<GeoJSONSource, string>();
+
 function setSource(map: MLMap, id: string, features: GeoJSON.Feature[] | null, pillZoom: number) {
   if (!features) {
     for (const layer of [id + PILLS, id + DOTS]) if (map.getLayer(layer)) map.removeLayer(layer);
@@ -161,7 +164,13 @@ function setSource(map: MLMap, id: string, features: GeoJSON.Feature[] | null, p
   const data: GeoJSON.FeatureCollection = { type: "FeatureCollection", features };
   const source = map.getSource(id) as GeoJSONSource | undefined;
   if (source) {
-    source.setData(data);
+    // Rien à renvoyer si rien n'a changé : `setData` fait relire et replacer
+    // toute la couche, et un petit déplacement rend les mêmes stations.
+    const text = JSON.stringify(features);
+    if (sent.get(source) !== text) {
+      sent.set(source, text);
+      source.setData(data);
+    }
     // Prix et bornes partagent la source, pas l'échelle de leurs étiquettes.
     if (map.getLayer(id + PILLS)) map.setLayerZoomRange(id + PILLS, pillZoom, 24);
     return;

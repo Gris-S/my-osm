@@ -178,20 +178,6 @@ export const SATELLITE_STYLE: StyleSpecification = {
 };
 
 /**
- * La vue satellite en mode sombre.
- *
- * L'imagerie aérienne est du raster : elle n'a pas de palette à recolorer, et
- * elle restait donc en plein jour quand tout le reste de l'interface passait au
- * sombre — de nuit, en voiture, c'est un écran blanc au milieu d'un tableau de
- * bord noir. On ne la retouche pas dans le détail (une photo assombrie devient
- * illisible) : on abaisse son blanc et on désature un peu, ce que MapLibre sait
- * faire sans coût sur des couches raster.
- *
- * Les libellés d'Esri suivent le même traitement : ils sont blancs sur fond
- * clair, et les laisser intacts sur une imagerie assombrie les ferait ressortir
- * plus que la carte elle-même.
- */
-/**
  * Le style est-il assez prêt pour qu'on y ajoute ou retire une couche ?
  *
  * `isStyleLoaded()` reste faux **tant qu'une tuile arrive** — juste après un
@@ -205,6 +191,20 @@ export function styleReady(map: MLMap): boolean {
   return map.isStyleLoaded() === true || (map as unknown as { style?: { _loaded?: boolean } }).style?._loaded === true;
 }
 
+/**
+ * La vue satellite en mode sombre.
+ *
+ * L'imagerie aérienne est du raster : elle n'a pas de palette à recolorer, et
+ * elle restait donc en plein jour quand tout le reste de l'interface passait au
+ * sombre — de nuit, en voiture, c'est un écran blanc au milieu d'un tableau de
+ * bord noir. On ne la retouche pas dans le détail (une photo assombrie devient
+ * illisible) : on abaisse son blanc et on désature un peu, ce que MapLibre sait
+ * faire sans coût sur des couches raster.
+ *
+ * Les libellés d'Esri suivent le même traitement : ils sont blancs sur fond
+ * clair, et les laisser intacts sur une imagerie assombrie les ferait ressortir
+ * plus que la carte elle-même.
+ */
 const SATELLITE_DARK_PAINT = {
   "raster-brightness-max": 0.72,
   "raster-saturation": -0.2,
@@ -259,10 +259,6 @@ export function placesToGeoJSON(
       };
     }),
   };
-}
-
-export function emptyCollection(): GeoJSON.FeatureCollection {
-  return { type: "FeatureCollection", features: [] };
 }
 
 /**
@@ -434,18 +430,6 @@ export function installMarkerImages(map: MLMap) {
 export const buildingZoomRanges = new Map<string, { min: number; max: number }>();
 
 /**
- * Met les bâtiments à plat hors vue 3D.
- *
- * Une extrusion reste une extrusion même caméra à la verticale : la projection
- * étant perspective, les immeubles hauts penchent visiblement dès qu'ils
- * s'éloignent du centre de l'écran. La couche d'extrusion est donc **éteinte**
- * plutôt que ramenée à une hauteur nulle — une extrusion invisible coûte encore
- * le calcul de ses murs et de ses toits pour chaque tuile, ce qui fait souffler
- * la machine pour rien. En contrepartie, le remplissage plat des bâtiments, que
- * le style arrête au zoom 14 puisque l'extrusion prend le relais, est prolongé
- * jusqu'au zoom maximal.
- */
-/**
  * Où glisser les **courbes de niveau** : au-dessus de toute la géométrie, sous
  * les étiquettes.
  *
@@ -583,6 +567,18 @@ export function applyRelief(map: MLMap, relief: boolean, is3D: boolean) {
   });
 }
 
+/**
+ * Met les bâtiments à plat hors vue 3D.
+ *
+ * Une extrusion reste une extrusion même caméra à la verticale : la projection
+ * étant perspective, les immeubles hauts penchent visiblement dès qu'ils
+ * s'éloignent du centre de l'écran. La couche d'extrusion est donc **éteinte**
+ * plutôt que ramenée à une hauteur nulle — une extrusion invisible coûte encore
+ * le calcul de ses murs et de ses toits pour chaque tuile, ce qui fait souffler
+ * la machine pour rien. En contrepartie, le remplissage plat des bâtiments, que
+ * le style arrête au zoom 14 puisque l'extrusion prend le relais, est prolongé
+ * jusqu'au zoom maximal.
+ */
 export function applyBuildingRelief(map: MLMap, is3D: boolean) {
   for (const layer of map.getStyle().layers ?? []) {
     if ((layer as { "source-layer"?: string })["source-layer"] !== "building") continue;
@@ -686,11 +682,13 @@ export function installMapLayers(
   applyMapillary(map, mapillary);
   applyTraffic(map, traffic, trafficEvents);
   installMarkerImages(map);
-  installLineImages(map, lines.values());
+  // Celles des lieux dessinés seulement (voir `refreshPois`) : pas toutes les
+  // combinaisons vues depuis le lancement.
+  installLineImages(map, places.flatMap((place) => lines.get(place.id) ?? []));
 
   const onDarkGround = basemap === "satellite" || theme === "dark";
 
-  map.addSource(LINE_SHAPE_SOURCE_ID, { type: "geojson", data: emptyCollection() });
+  map.addSource(LINE_SHAPE_SOURCE_ID, { type: "geojson", data: EMPTY_COLLECTION });
   map.addLayer({
     id: LINE_SHAPE_CASING_ID,
     type: "line",
@@ -866,13 +864,6 @@ export function installMapLayers(
 }
 
 /**
- * Installe ou retire la couverture Mapillary.
- *
- * La source est **ajoutée et retirée** avec la couche plutôt que masquée :
- * MapLibre télécharge les tuiles d'une source dès qu'une couche s'en sert, et
- * une couverture invisible n'a pas à consommer de données.
- */
-/**
  * Le calque « Trafic ».
  *
  * Comme pour le relief et Mapillary, **les sources sont ajoutées et retirées
@@ -910,7 +901,7 @@ export function applyTraffic(map: MLMap, enabled: boolean, events: TrafficEvent[
       type: "raster",
       source: TRAFFIC_FLOW_SOURCE_ID,
       paint: { "raster-opacity": 0.85 },
-    }, labelAnchor(map));
+    }, firstSymbolLayer(map));
   }
 
   if (!map.getSource(TRAFFIC_EVENT_SOURCE_ID)) {
@@ -991,11 +982,13 @@ export function trafficToGeoJSON(events: TrafficEvent[]): GeoJSON.FeatureCollect
   return { type: "FeatureCollection", features };
 }
 
-/** La première couche d'étiquettes : ce qui est posé avant reste sous les noms. */
-export function labelAnchor(map: MLMap): string | undefined {
-  return map.getStyle().layers?.find((layer) => layer.type === "symbol")?.id;
-}
-
+/**
+ * Installe ou retire la couverture Mapillary.
+ *
+ * La source est **ajoutée et retirée** avec la couche plutôt que masquée :
+ * MapLibre télécharge les tuiles d'une source dès qu'une couche s'en sert, et
+ * une couverture invisible n'a pas à consommer de données.
+ */
 export function applyMapillary(map: MLMap, enabled: boolean) {
   for (const id of [MAPILLARY_IMAGE_LAYER_ID, MAPILLARY_SEQUENCE_LAYER_ID]) {
     if (map.getLayer(id)) map.removeLayer(id);
@@ -1107,8 +1100,8 @@ export function applyAreaOutline(map: MLMap, outline: GeoJSON.Polygon | GeoJSON.
   );
 }
 
+/** La première couche d'étiquettes : ce qui est posé avant reste sous les noms. */
 function firstSymbolLayer(map: MLMap): string | undefined {
   return map.getStyle()?.layers?.find((layer) => layer.type === "symbol")?.id;
 }
 
-export { distance as distanceBetween } from "../../navigation/geo";

@@ -157,13 +157,6 @@ export async function loadBikeStations(bbox: [number, number, number, number]): 
   return all.flat().filter((s) => s.lon >= west && s.lon <= east && s.lat >= south && s.lat <= north);
 }
 
-/** Toutes les stations déjà chargées : la recherche y puise sans rien demander. */
-export async function knownBikeStations(): Promise<BikeStation[]> {
-  const lists = await Promise.all(
-    [...stationsCache.values()].map((entry) => entry.stations.catch((): BikeStation[] => [])),
-  );
-  return lists.flat();
-}
 
 /** La liste des réseaux pour la recherche, demandée seulement quand le mode est allumé. */
 export function useBikeNetworks(enabled: boolean): BikeNetwork[] {

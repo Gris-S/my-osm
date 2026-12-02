@@ -251,6 +251,9 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
     cache.delete(key);
     throw error;
   });
+  // Les entrées échues partent : gardées, chaque zone regardée laissait ses
+  // stations en mémoire pour toute la session.
+  for (const [old, entry] of cache) if (Date.now() - entry.at >= CONFIG.FUEL_TTL_MS) cache.delete(old);
   cache.set(key, { at: Date.now(), value });
   return value;
 }

@@ -1,5 +1,6 @@
-import { memo } from "react";
+import { memo, useSyncExternalStore } from "react";
 import { useI18n } from "../i18n";
+import { getMapBearing, subscribeMapBearing } from "./map/bearing";
 
 // ---------------------------------------------------------------------------
 // Boussole (sous l'encart météo, en haut à droite).
@@ -12,16 +13,17 @@ import { useI18n } from "../i18n";
 // ---------------------------------------------------------------------------
 
 interface CompassButtonProps {
-  /** Orientation de la carte en degrés, au sens de MapLibre : le cap affiché
-   *  vers le haut de l'écran. 0 = nord en haut. */
-  bearing: number;
   onClick: () => void;
 }
 
 // Protégé contre les rendus inutiles (`memo`) : `App` se redessine à chaque
 // relevé GPS d'une navigation, et ce composant n'a alors rien de neuf à montrer.
-export const CompassButton = memo(function CompassButton({ bearing, onClick }: CompassButtonProps) {
+export const CompassButton = memo(function CompassButton({ onClick }: CompassButtonProps) {
   const { t } = useI18n();
+  // Orientation de la carte en degrés, au sens de MapLibre : le cap affiché
+  // vers le haut de l'écran, 0 = nord en haut. Lue ici et non reçue de `App`,
+  // qui n'a pas à se redessiner à chaque degré (`map/bearing.ts`).
+  const bearing = useSyncExternalStore(subscribeMapBearing, getMapBearing);
   // L'aiguille montre le nord **à l'écran** : la carte tournée de `bearing`
   // vers la droite, le nord se trouve d'autant vers la gauche.
   const north = -bearing;

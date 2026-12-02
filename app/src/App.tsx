@@ -54,7 +54,7 @@ import type { NavMode } from "./navigation/route";
 import type { BookmarkFolder } from "./hooks/useBookmarks";
 import { GeoFileCard } from "./components/GeoFileCard";
 import { GEOFILE_COLOR } from "./components/MapView";
-import { LiveSheet, setChargersShown, setFuelLayerOn, useLiveItems, type LiveItem, type LiveSearchRow } from "./live";
+import { LiveSheet, setChargersShown, setFuelLayerOn, type LiveItem, type LiveSearchRow } from "./live";
 
 // « + OSM » ne sert qu'à qui contribue, option éteinte par défaut : la fenêtre
 // est chargée à sa première ouverture, et le démarrage n'en porte rien.
@@ -120,9 +120,6 @@ export default function App() {
   }, [filterMenuOpen, mapOptionsOpen]);
 
   // Orientation de la carte, arrondie au degré, et demande de remise au nord.
-  // Le cap est ici et non dans `MapView` parce que c'est la boussole, posée
-  // sous l'encart météo, qui le montre.
-  const [mapBearing, setMapBearing] = useState(0);
   const [northRequest, setNorthRequest] = useState<number | null>(null);
 
   const [poiStatus, setPoiStatus] = useState<PoiStatus>("idle");
@@ -130,7 +127,6 @@ export default function App() {
   // Une station de vélos, une station-service ou une borne touchée (`src/live/`).
   // Elle a sa propre fiche ; ouvrir un lieu la referme, et inversement.
   const [liveItem, setLiveItem] = useState<LiveItem | null>(null);
-  const liveItems = useLiveItems();
   const handleLivePick = useCallback((item: LiveItem) => {
     setSelectedPlace(null);
     setLiveItem(item);
@@ -957,7 +953,6 @@ export default function App() {
         onSelectStreetPhoto={setStreetPhoto}
         flyTo={flyTarget}
         northRequest={northRequest}
-        onBearingChange={setMapBearing}
         onSelectPlace={handleMapSelectPlace}
         onPoiStatusChange={setPoiStatus}
         onMapError={setMapError}
@@ -994,7 +989,7 @@ export default function App() {
           {(!searching || wide) && (
           <div className="map-dock" ref={publishMapDockHeight}>
             <WeatherCard coords={weatherCoords} placeName={selectedPlace?.name ?? null} />
-            <CompassButton bearing={mapBearing} onClick={requestNorth} />
+            <CompassButton onClick={requestNorth} />
           </div>
           )}
 
@@ -1234,7 +1229,6 @@ export default function App() {
       {liveItem && !sheetPlace && !photoExpanded && !searching && !transitPanelOpen && (
         <LiveSheet
           item={liveItem}
-          nearbyFuel={liveItems.flatMap((other) => (other.kind === "fuel" ? [other.station] : []))}
           onClose={() => setLiveItem(null)}
           onRoute={() => handleRouteTo(liveAsPlace(liveItem))}
           onHeightChange={setSheetHeight}

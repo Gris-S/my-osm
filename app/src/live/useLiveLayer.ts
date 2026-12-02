@@ -91,6 +91,7 @@ export function useLiveLayer(
 
     let cancelled = false;
     let timer = 0;
+    let latest = 0;
     const controller = new AbortController();
 
     const brandNear = (at: LonLat): string | null => {
@@ -103,6 +104,10 @@ export function useLiveLayer(
     };
 
     async function refresh() {
+      // Deux relevés en vol finissent dans n'importe quel ordre : seul le
+      // dernier demandé s'affiche. Sinon les stations de la zone quittée
+      // remplaçaient celles de la zone regardée, jusqu'au geste suivant.
+      const run = ++latest;
       if (!map || map.getZoom() < CONFIG.LIVE_MIN_ZOOM) {
         put(NOTHING);
         return;
@@ -116,7 +121,7 @@ export function useLiveLayer(
         wantFuel ? loadFuelStations(bbox, fuelType, controller.signal).catch((): FuelStation[] => []) : null,
         wantChargers ? loadChargers(bbox, controller.signal).catch((): Charger[] => []) : null,
       ]);
-      if (cancelled) return;
+      if (cancelled || run !== latest) return;
       for (const s of fuel ?? []) s.brand ??= brandNear(s);
       const items = new Map<string, LiveItem>();
       for (const station of bikes ?? []) items.set(station.id, { kind: "bike", station });
@@ -131,13 +136,21 @@ export function useLiveLayer(
       });
     }
 
+    // Un minuteur déjà armé n'est pas repoussé : le glissement d'une
+    // navigation émet `moveend` à chaque image, et repoussé à chaque fois il
+    // ne sonnait jamais — les stations n'arrivaient qu'à l'arrêt.
     const schedule = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void refresh(), 400);
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        void refresh();
+      }, 400);
     };
     void refresh();
     map.on("moveend", schedule);
-    const clock = window.setInterval(() => void refresh(), CONFIG.BIKES_TTL_MS);
+    // Une seconde après l'échéance du cache : à l'heure pile, le relevé tombait
+    // sur des vélos encore « frais » et les rendait vieux de deux tours.
+    const clock = window.setInterval(() => void refresh(), CONFIG.BIKES_TTL_MS + 1000);
     return () => {
       cancelled = true;
       controller.abort();

@@ -9,7 +9,7 @@ import type { Theme } from "../hooks/useTheme";
 import type { FilterGroupId } from "../filters";
 import { setSearchMap } from "../search/mapFocus";
 import { collectTilePois, rememberPlaces, VECTOR_SOURCE_ID } from "../services/tilePois";
-import { gapCellsKey, GAP_MIN_ZOOM, loadTileGaps } from "../services/tileGaps";
+import { gapCellsKey, GAP_MIN_ZOOM, loadTileGaps, TILE_GAP_GROUPS } from "../services/tileGaps";
 import { isTransitStop } from "../services/idfm";
 import { getTrafficEvents, type TrafficEvent } from "../services/traffic";
 import { getLinesForStops, type StopLines } from "../services/idfmNetwork";
@@ -38,12 +38,14 @@ import { geoFileBounds, type GeoFile } from "../services/geoFile";
 // dossier, et se retire avec lui.
 import type { NavChoice, NavMapState, CarTraffic } from "../navigation";
 import { followConnectivity, installOfflineTiles, offlineTransformRequest } from "../services/offline/nativeTiles";
-import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, emptyCollection, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, applyMapillary, currentBbox, distanceBetween, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
+import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, RUN_TRACE_SOURCE_ID, RUN_TRACE_CASING_ID, RUN_TRACE_LAYER_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
 import { subscribeCompass } from "../navigation/compass";
 import { useLatest } from "../hooks/useLatest";
 import { applyLive, pickLive, useBikesModeEnabled, useFuelLayerOn, useFuelModeEnabled, useLiveLayer, useShowingChargers, type LiveItem } from "../live";
 import { STOP_COLOR, pinElement, waypointPinElement, streetViewElement, dotElement, choiceBubbleElement, incidentElement, navArrowElement } from "./map/markers";
 import { NAV_GLIDE_MIN_MS, NAV_GLIDE_MAX_MS, NAV_GLIDE_JUMP_METERS, NAV_FRAME_SLACK_MS, navTuning, subscribeNavTuning, NAV_CAMERA_EASE_MS, type NavCameraPose, type NavGlide, idleGlide, shortestTurn, lerp, easeInOut, samePose } from "./map/navGlide";
+import { setMapBearing } from "./map/bearing";
+import { distance } from "../navigation/geo";
 
 /** Pendant le glissement d'une navigation, les POI ne sont relus qu'à ce rythme. */
 const NAV_POI_REFRESH_MS = 1000;
@@ -107,8 +109,6 @@ interface MapViewProps {
    * `flyTo`. `null` tant qu'on n'en a jamais demandé.
    */
   northRequest: number | null;
-  /** Orientation courante de la carte, pour l'aiguille de la boussole. */
-  onBearingChange: (bearing: number) => void;
   onSelectPlace: (place: Place) => void;
   onPoiStatusChange: (status: PoiStatus) => void;
   onBackgroundClick: (lonlat: LonLat) => void;
@@ -133,11 +133,6 @@ interface MapViewProps {
   /** Lieux enregistrés des dossiers allumés, à la couleur de leur dossier. */
   savedPlaces: SavedPlace[];
   onSelectSaved: (place: SavedPlace) => void;
-  /**
-   * Navigation guidée en cours : le repère du marcheur, et la caméra à tenir
-   * quand la carte le suit (`camera` vaut `null` dès que l'utilisateur a
-   * déplacé la carte lui-même). `null` hors guidage.
-   */
   /** Ce que MapLibre a refusé de faire : style manquant, WebGL indisponible… */
   onMapError: (message: string) => void;
   /**
@@ -149,6 +144,11 @@ interface MapViewProps {
    * finirait par créditer une source éteinte ou en oublier une allumée.
    */
   onAttributionChange: (credits: string[]) => void;
+  /**
+   * Navigation guidée en cours : le repère du marcheur, et la caméra à tenir
+   * quand la carte le suit (`camera` vaut `null` dès que l'utilisateur a
+   * déplacé la carte lui-même). `null` hors guidage.
+   */
   navigation: NavMapState | null;
   /** L'utilisateur a déplacé la carte pendant le guidage : le suivi s'arrête. */
   onNavigationPan: () => void;
@@ -191,7 +191,6 @@ export const MapView = memo(function MapView({
   onSelectStreetPhoto,
   flyTo,
   northRequest,
-  onBearingChange,
   onSelectPlace,
   onPoiStatusChange,
   onBackgroundClick,
@@ -291,8 +290,6 @@ export const MapView = memo(function MapView({
   mapillaryRef.current = mapillary;
   const onSelectStreetPhotoRef = useRef(onSelectStreetPhoto);
   onSelectStreetPhotoRef.current = onSelectStreetPhoto;
-  const onBearingChangeRef = useRef(onBearingChange);
-  onBearingChangeRef.current = onBearingChange;
   const pickingRef = useRef(picking);
   pickingRef.current = picking;
   const is3DRef = useRef(is3D);
@@ -431,10 +428,10 @@ export const MapView = memo(function MapView({
     }
     if (remembered.size > 0) {
       for (const [id, lines] of remembered) stopLinesRef.current.set(id, lines);
-      installLineImages(map, remembered.values());
-      (map.getSource(POI_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(
-        placesToGeoJSON(placesRef.current, stopLinesRef.current)
-      );
+      // Un seul endroit écrit la source (`refreshPois`) : il repasse ici pour
+      // les arrêts qui restent à demander.
+      refreshPoisLatest.current();
+      return;
     }
     if (stops.length === 0) return;
 
@@ -446,7 +443,7 @@ export const MapView = memo(function MapView({
     const center = bounds.getCenter();
     const radius = Math.max(
       300,
-      distanceBetween(
+      distance(
         { lon: bounds.getWest(), lat: bounds.getSouth() },
         { lon: bounds.getEast(), lat: bounds.getNorth() }
       ) / 2
@@ -462,10 +459,7 @@ export const MapView = memo(function MapView({
       );
       if (found.size === 0 || controller.signal.aborted) return;
       for (const [id, lines] of found) stopLinesRef.current.set(id, lines);
-
-      installLineImages(map, found.values());
-      const source = map.getSource(POI_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      source?.setData(placesToGeoJSON(placesRef.current, stopLinesRef.current));
+      refreshPoisLatest.current();
     } catch {
       // Réseau indisponible : les arrêts gardent leur pictogramme de catégorie.
     }
@@ -486,12 +480,16 @@ export const MapView = memo(function MapView({
     // du géocodeur et non des tuiles, ce qui les rend visibles même sur une
     // carte très dézoomée, où les tuiles ne portent plus les commerces.
     const brandQuery = brandRef.current;
+    // Les commerces hors tuiles ne se demandent que si l'une de leurs
+    // catégories est cochée : en voiture (aucune) ou avec les seuls transports,
+    // chaque case traversée partait vers Overpass pour ne rien dessiner.
+    const wantGaps = zoom >= GAP_MIN_ZOOM && groupsRef.current.some((group) => TILE_GAP_GROUPS.has(group));
     let places: Place[] = [];
     if (brandQuery) places = brandQuery;
     else if (zoom >= CONFIG.MIN_ZOOM_FOR_POIS) {
       // Les commerces hors tuiles rejoignent le souvenir des POI : ils sont
       // filtrés, triés et plafonnés comme les autres.
-      if (zoom >= GAP_MIN_ZOOM) {
+      if (wantGaps) {
         rememberPlaces(gapsRef.current.places);
         refreshTileGaps(map);
       }
@@ -537,6 +535,10 @@ export const MapView = memo(function MapView({
         map.setLayoutProperty(POI_ICONS_LAYER_ID, "symbol-sort-key", poiSortKey(!!brandQuery));
         map.setPaintProperty(POI_ICONS_LAYER_ID, "icon-opacity", poiIconsOpacity(!!brandQuery, "drawn"));
       }
+      // Les pastilles de lignes de ce qu'on dessine, et d'elles seules : un
+      // changement de style vide le registre d'images, et tout redessiner
+      // d'un coup (chaque combinaison vue depuis le lancement) le figeait.
+      installLineImages(map, places.flatMap((place) => stopLinesRef.current.get(place.id) ?? []));
       source.setData(placesToGeoJSON(places, stopLinesRef.current, !!brandQuery));
       void refreshStopLines(map, places);
     }
@@ -557,7 +559,7 @@ export const MapView = memo(function MapView({
     // les autres sont déjà là, et Overpass chargé peut mettre une minute —
     // « Chargement des commerces… » restait affiché tout ce temps (constaté).
     // Leur échec, lui, se dit.
-    const gapsFailed = zoom >= GAP_MIN_ZOOM && gapsRef.current.failed && gapsPending.current === null;
+    const gapsFailed = wantGaps && gapsRef.current.failed && gapsPending.current === null;
     onPoiStatusRef.current(tilesPending ? "loading" : gapsFailed ? "partial" : "idle");
   }, [refreshStopLines, refreshTransitStops, refreshTileGaps, liveShowRef, liveReplacesRef]);
 
@@ -685,10 +687,13 @@ export const MapView = memo(function MapView({
       if (message) onMapErrorRef.current(message);
     });
 
-    // Les sources vont et viennent avec les calques : on relit les crédits à
-    // chaque annonce de style plutôt qu'une fois pour toutes.
-    // Seulement quand le texte change : `sourcedata` part à chaque tuile reçue,
-    // et un nouveau tableau à chaque fois redessinait toute l'application.
+    // Les sources vont et viennent avec les calques : on relit les crédits
+    // quand l'une d'elles arrive, change ou part (`metadata`), et à chaque
+    // style posé. **Pas à chaque `styledata` ni à chaque tuile** : la lecture
+    // copie tout le style (`getStyle()`), et `styledata` part à chaque image
+    // ajoutée — une centaine de copies par changement de style.
+    // Seulement quand le texte change : un nouveau tableau à chaque fois
+    // redessinait toute l'application.
     let lastCredits = "";
     const refreshAttribution = () => {
       const credits = collectAttribution(map);
@@ -697,8 +702,10 @@ export const MapView = memo(function MapView({
       lastCredits = key;
       onAttributionRef.current(credits);
     };
-    map.on("styledata", refreshAttribution);
-    map.on("sourcedata", refreshAttribution);
+    map.on("style.load", refreshAttribution);
+    map.on("sourcedata", (e) => {
+      if (e.sourceDataType === "metadata") refreshAttribution();
+    });
 
     map.on("mouseenter", POI_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
     map.on("mouseleave", POI_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
@@ -742,15 +749,9 @@ export const MapView = memo(function MapView({
     });
 
     // Le cap est rapporté au degré près : l'aiguille de la boussole n'a pas
-    // besoin de plus, et chaque valeur distincte coûte un rendu de
-    // l'application pendant tout le geste de rotation.
-    let lastBearing = 0;
-    map.on("rotate", () => {
-      const bearing = Math.round(map.getBearing());
-      if (bearing === lastBearing) return;
-      lastBearing = bearing;
-      onBearingChangeRef.current(bearing);
-    });
+    // besoin de plus. Il va droit à la boussole (`map/bearing.ts`), sans
+    // redessiner l'application.
+    map.on("rotate", () => setMapBearing(Math.round(map.getBearing())));
 
     map.on("click", (e: MapMouseEvent) => {
       // Une station en direct d'abord : son étiquette est dessinée par-dessus
@@ -891,6 +892,9 @@ export const MapView = memo(function MapView({
     // ramènerait la caméra d'un coup, et voir les immeubles s'effacer alors
     // que la carte est encore inclinée ferait un trou dans le paysage.
     map.once("moveend", () => {
+      // 3D rallumée avant la fin : relancer un mouvement termine le précédent,
+      // et ce rappel verrouillait à plat la carte qu'on venait de redresser.
+      if (is3DRef.current) return;
       map.setMaxPitch(0);
       applyBuildingRelief(map, false);
       applyRelief(map, reliefRef.current, false);
@@ -938,30 +942,40 @@ export const MapView = memo(function MapView({
   const lineColor = focusedLine?.color;
   useEffect(() => {
     const map = mapRef.current;
-    const source = map?.getSource(LINE_SHAPE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-    if (!map || !source) return;
+    if (!map) return;
+    // Le tracé reçu est gardé ici : un changement de thème ou de fond de carte
+    // recrée la source, vide et à la couleur par défaut (`installMapLayers`),
+    // et la ligne restait ouverte dans la fiche sans son tracé. La source est
+    // relue à chaque pose — celle d'avant le changement de style est morte.
+    let geometry: GeoJSON.Geometry | null = null;
+    const draw = () => {
+      const source = map.getSource(LINE_SHAPE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (!source) return;
+      if (lineColor) map.setPaintProperty(LINE_SHAPE_LAYER_ID, "line-color", lineColor);
+      source.setData(geometry ? { type: "FeatureCollection", features: [{ type: "Feature", geometry, properties: {} }] } : EMPTY_COLLECTION);
+    };
+    draw();
+    if (!lineId || !lineColor) return;
 
-    if (!lineId || !lineColor) {
-      source.setData(emptyCollection());
-      return;
-    }
-
-    map.setPaintProperty(LINE_SHAPE_LAYER_ID, "line-color", lineColor);
     const controller = new AbortController();
     let cancelled = false;
     loadLineShape(lineId, controller.signal)
-      .then((geometry) => {
-        if (cancelled || !geometry) return;
-        source.setData({ type: "FeatureCollection", features: [{ type: "Feature", geometry, properties: {} }] });
+      .then((shape) => {
+        if (cancelled || !shape) return;
+        geometry = shape;
+        draw();
       })
       .catch(() => {
         // Tracé indisponible : la carte reste telle quelle, c'est un complément.
       });
+    map.on("style.load", draw);
 
     return () => {
       cancelled = true;
       controller.abort();
-      source.setData(emptyCollection());
+      map.off("style.load", draw);
+      geometry = null;
+      draw();
     };
     // Les champs plutôt que l'objet : un tracé de RER pèse des centaines de
     // kilo-octets, il n'est pas question de le redessiner parce qu'une ligne

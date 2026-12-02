@@ -2,6 +2,7 @@ import type { Place } from "../types";
 import { fetchTaggedPlaces } from "./overpass";
 import { readPersistent, writePersistent } from "../transport/persistentCache";
 import { tileBounds, tileKey, tilesForBbox, type ViewBbox } from "../transport/tiles";
+import { groupFromTags, type FilterGroupId } from "../filters";
 
 // ---------------------------------------------------------------------------
 // Ce que les tuiles de la carte ne transportent pas.
@@ -68,6 +69,14 @@ export const TILE_GAP_TAGS: Record<string, readonly string[]> = {
   natural: ["beach"],
   tourism: ["apartment"],
 };
+
+/**
+ * Les catégories auxquelles ces commerces appartiennent. Aucune d'elles cochée :
+ * rien ne serait dessiné, et rien n'est donc demandé à Overpass.
+ */
+export const TILE_GAP_GROUPS: ReadonlySet<FilterGroupId> = new Set(
+  Object.entries(TILE_GAP_TAGS).flatMap(([key, values]) => values.flatMap((value) => groupFromTags({ [key]: value }) ?? [])),
+);
 
 /**
  * Taille d'une case : une tuile z14, ~1,6 km de côté à Paris. Au zoom 14 —
