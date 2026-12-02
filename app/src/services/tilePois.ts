@@ -129,6 +129,8 @@ const seen = new Map<string, { place: Place; rank: number }>();
 // affichés quand on zoome sur une rue et que la relecture des tuiles ne rend
 // rien pendant leur rechargement.
 const SEEN_LIMIT = 20000;
+/** À partir de là, un lieu relu est reposé en fin de file pour survivre à l'éviction. */
+const SEEN_TOUCH_FROM = SEEN_LIMIT * 0.8;
 
 function remember(id: string, entry: { place: Place; rank: number }) {
   // Une réinsertion remet l'entrée en fin de file : les POI revus survivent aux
@@ -199,11 +201,24 @@ export function collectTilePois(map: MLMap, { groups, showBusStops, bbox, limit 
 
   const fresh = new Map<string, { place: Place; rank: number }>();
   for (const feature of features) {
+    // Un lieu déjà lu se reprend tel quel. La même tuile est relue à chaque
+    // déplacement et à chaque tuile reçue : reconvertir ses milliers de lieux
+    // (géométrie décodée, catégorie cherchée) puis les reposer un à un dans le
+    // souvenir coûtait autant que la lecture elle-même — 350 ms d'un bloc au
+    // démarrage à Paris (profil du 2 décembre 2026).
+    const ref = osmRef(feature.id);
+    const known = ref ? seen.get(ref) : undefined;
+    if (known) {
+      fresh.set(ref!, known);
+      // L'ordre du souvenir ne sert qu'à l'éviction : inutile loin du plafond.
+      if (seen.size > SEEN_TOUCH_FROM) remember(ref!, known);
+      continue;
+    }
     const place = featureToPlace(feature);
     if (!place) continue;
-    const rank = place.rank ?? 999;
-    fresh.set(place.id, { place, rank });
-    remember(place.id, { place, rank });
+    const entry = { place, rank: place.rank ?? 999 };
+    fresh.set(place.id, entry);
+    remember(place.id, entry);
   }
 
   // L'affichage réunit ce qui vient d'être lu et ce dont on se souvient. La
