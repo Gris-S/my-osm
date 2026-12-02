@@ -1589,10 +1589,15 @@ const SCENARIOS = [
       // se satisfaisait de n'importe quelle sortie de l'application : mesuré,
       // elle est passée au vert sur l'écran d'accueil alors que la lecture
       // s'était arrêtée et que rien ne s'était ouvert.
+      // En cas d'échec, ce que le greffon répond quand on le lui demande sans
+      // passer par le bouton : un refus (« aucune musique ») n'est pas un bouton sourd.
+      const direct = apres === lecteur ? "" : await js(
+        "(async()=>{try{return JSON.stringify(await window.Capacitor.Plugins.NowPlaying.openPlayer())}catch(e){return 'refus : '+String(e?.message??e)}})()"
+      );
       verifier(
         "toucher la pochette ouvre le lecteur",
         apres === lecteur,
-        `${avant} → ${apres}` + (apres === lecteur ? "" : `  (attendu ${lecteur})`)
+        `${avant} → ${apres}` + (apres === lecteur ? "" : `  (attendu ${lecteur} ; demandé au greffon : ${direct})`)
       );
 
       // On revient, sinon tout ce qui suit se croirait dans MY OSM.
@@ -3121,15 +3126,19 @@ const SCENARIOS = [
       await js("(()=>{localStorage.setItem('osm-local:traffic','1');return true})()");
       await recharger();
       await connecter();
-      await carteVers(2.3488, 48.8534, 11); // Paris et son périphérique : il s'y trouve toujours un chantier
-      const libres = `(()=>{const m=window.__myosm?.map;if(!m||!m.getLayer('traffic-event-layer'))return [];
-        const h=innerHeight,w=innerWidth;return m.queryRenderedFeatures([[w*0.15,h*0.3],[w*0.75,h*0.7]],{layers:['traffic-event-layer']})})()`;
-      if (!verifier("des incidents sont à l'écran", await attendreQue(`${libres}.length>0`, 45_000))) return;
-      await dodo(2000);
-      const densite = await js("window.devicePixelRatio");
-      const cible = await js(`(()=>{const f=${libres}[0];if(!f)return null;const p=window.__myosm.map.project(f.geometry.coordinates);
-        return {x:p.x,y:p.y,nature:String(f.properties.kind)}})()`);
+      // On vise un incident réel du flux, où qu'il soit : un soir calme, il n'y
+      // en avait aucun au centre de Paris (2 décembre 2026, 710 dans le flux).
+      const donnees = `(async()=>{const s=window.__myosm?.map?.getSource('traffic-event-source');
+        return s?(await s.getData()).features.filter((f)=>f.geometry.type==='Point'):[]})()`;
+      if (!verifier("le flux d'incidents est chargé", await attendreQue(`${donnees}.then((f)=>f.length>0)`, 45_000))) return;
+      const cible = await js(`(async()=>{const m=window.__myosm.map;const f=(await ${donnees})[0];
+        m.jumpTo({center:f.geometry.coordinates,zoom:13,bearing:0,pitch:0});await new Promise((r)=>setTimeout(r,3000));
+        const p=m.project(f.geometry.coordinates);return {x:p.x,y:p.y,nature:String(f.properties.kind)}})()`);
       if (!verifier("un incident est visé", cible !== null, cible ? cible.nature : "")) return;
+      // Un doigt envoyé à l'aveugle tombe sur ce que le téléphone affiche : on ne
+      // touche que si MY OSM est bien devant (ce soir-là, l'écran était ailleurs).
+      if (!verifier("MY OSM est au premier plan", auPremierPlan() === PAQUET, auPremierPlan())) return;
+      const densite = await js("window.devicePixelRatio");
       adb("shell", "input", "tap", String(Math.round(cible.x * densite)), String(Math.round(cible.y * densite)));
       const bulle = (await attendre(".traffic-popup", 6000)) ? await texte(".traffic-popup") : null;
       verifier("la bulle dit sa nature", !!bulle && bulle.trim().length > 3, (bulle ?? "pas de bulle").replace(/\s+/g, " ").slice(0, 160));
