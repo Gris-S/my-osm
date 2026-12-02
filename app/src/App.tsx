@@ -150,7 +150,7 @@ export default function App() {
   // Photo de rue (`hooks/useStreetPhoto.ts`).
   const { streetPhoto, setStreetPhoto, photoExpanded, setPhotoExpanded, streetPosition, closeStreetPhoto, handlePhotoPosition } = useStreetPhoto(mapillary, setFlyTarget);
   // Recherche d'enseigne (`hooks/useBrandSearch.ts`).
-  const { brand, brandPlaces, brandComplete, brandFailed, brandStale, brandLoading, handleViewportChange, runBrandSearch, handleBrandStale, closeBrand } = useBrandSearch();
+  const { brand, brandPlaces, brandComplete, brandFailed, brandStale, brandLoading, handleViewportChange, runBrandSearch, searchBrandHere, handleBrandStale, closeBrand } = useBrandSearch();
 
   // Ligne dont on consulte les horaires : son tracé s'affiche sur la carte.
   const [focusedLine, setFocusedLine] = useState<{ lineId: string; color: string } | null>(null);
@@ -1061,7 +1061,7 @@ export default function App() {
                   loading={brandLoading}
                   failed={brandFailed}
                   stale={brandStale}
-                  onSearchHere={() => runBrandSearch(brand)}
+                  onSearchHere={searchBrandHere}
                 />
               )}
             </SearchBar>

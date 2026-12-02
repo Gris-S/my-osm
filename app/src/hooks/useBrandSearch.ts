@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { searchBrandPlaces } from "../services/overpass";
+import { searchBrandPlaces, type PlaceCategory } from "../services/overpass";
 import type { Place } from "../types";
 
 // ---------------------------------------------------------------------------
@@ -29,19 +29,24 @@ export function useBrandSearch() {
   // sinon ses résultats se posaient sur la carte après coup, sans bandeau, et
   // remplaçaient les catégories (ou, sur un échec, vidaient la carte).
   const pending = useRef<AbortController | null>(null);
+  // Ce qu'on cherche, pour le redemander ailleurs (`searchBrandHere`). La
+  // catégorie est **dite** par l'appelant, jamais devinée du texte : « Casino »
+  // proposé comme enseigne ne doit pas afficher les casinos.
+  const current = useRef<{ query: string; category?: PlaceCategory } | null>(null);
 
-  const runBrandSearch = useCallback(async (query: string) => {
+  const runBrandSearch = useCallback(async (query: string, category?: PlaceCategory) => {
     const bbox = viewportRef.current;
     if (!bbox) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
+    current.current = { query, category };
     setBrand(query);
     setBrandStale(false);
     setBrandLoading(true);
     setBrandFailed(false);
     try {
-      const { places, complete } = await searchBrandPlaces(query, bbox, controller.signal);
+      const { places, complete } = await searchBrandPlaces(query, bbox, controller.signal, category);
       if (controller.signal.aborted) return;
       setBrandPlaces(places);
       setBrandComplete(complete);
@@ -56,16 +61,22 @@ export function useBrandSearch() {
     }
   }, []);
 
+  /** La même recherche, sur la zone qu'on regarde maintenant. */
+  const searchBrandHere = useCallback(() => {
+    if (current.current) void runBrandSearch(current.current.query, current.current.category);
+  }, [runBrandSearch]);
+
   const handleBrandStale = useCallback(() => setBrandStale(true), []);
 
   const closeBrand = useCallback(() => {
     pending.current?.abort();
     pending.current = null;
+    current.current = null;
     setBrandLoading(false);
     setBrand(null);
     setBrandPlaces(null);
     setBrandStale(false);
   }, []);
 
-  return { brand, brandPlaces, brandComplete, brandFailed, brandStale, brandLoading, handleViewportChange, runBrandSearch, handleBrandStale, closeBrand };
+  return { brand, brandPlaces, brandComplete, brandFailed, brandStale, brandLoading, handleViewportChange, runBrandSearch, searchBrandHere, handleBrandStale, closeBrand };
 }

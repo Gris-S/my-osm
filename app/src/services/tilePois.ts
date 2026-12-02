@@ -301,6 +301,39 @@ const BRAND_SHORTCUTS: Record<string, string> = {
   gv: "Grand Frais",
 };
 
+/**
+ * Les catégories dont les lieux ne forment pas une enseigne : un musée, un
+ * monument, un parc, un arrêt portent leur propre nom. Les vraies chaînes de
+ * ces catégories (cinémas) viennent du dictionnaire (`matchBrands`).
+ */
+const NEVER_A_CHAIN: ReadonlySet<FilterGroupId> = new Set<FilterGroupId>(["culture", "heritage", "outdoors", "transport"]);
+
+/** En deçà, deux lieux du même nom sont le même endroit vu deux fois. */
+const SAME_SITE_METERS = 300;
+
+/**
+ * Combien d'endroits **distincts** portent chaque nom, parmi les commerces.
+ *
+ * C'est ce qui fait une enseigne, et rien d'autre : « Afficher tous les … »
+ * était proposé pour « Musée d'Orsay » (relevé du 2 décembre 2026 sur le
+ * géocodeur : le bâtiment et son point, à dix mètres l'un de l'autre, plus
+ * l'embarcadère et la station de vélos à son nom), pour « Musée de l'Armée »
+ * (Paris, Stockholm, Alger) et pour un restaurant dessiné deux fois dans OSM.
+ * Les noms sont comparés sans accents ni casse (« Mcdonald's », « McDonald's ») ;
+ * la clé rendue est la première écriture rencontrée.
+ */
+export function chainSites(places: Iterable<Place>, matches: (name: string) => boolean): Map<string, number> {
+  const sites = new Map<string, { name: string; at: Place[] }>();
+  for (const place of places) {
+    if (!place.group || NEVER_A_CHAIN.has(place.group) || !matches(place.name)) continue;
+    const key = normalizeText(place.name);
+    const known = sites.get(key);
+    if (!known) sites.set(key, { name: place.name, at: [place] });
+    else if (!known.at.some((other) => metersBetween(other, place) < SAME_SITE_METERS)) known.at.push(place);
+  }
+  return new Map([...sites.values()].map(({ name, at }) => [name, at.length]));
+}
+
 export function suggestBrands(query: string, limit = 3): string[] {
   const wanted = normalizeText(query);
   if (wanted.length < 2) return [];
@@ -309,19 +342,17 @@ export function suggestBrands(query: string, limit = 3): string[] {
   const terms = [wanted];
   if (shortcut) terms.push(normalizeText(shortcut));
 
-  // Un nom d'enseigne revient plusieurs fois sur la carte : ce décompte fait
-  // remonter les vraies enseignes avant les commerces isolés.
-  const counts = new Map<string, number>();
-  for (const { place } of seen.values()) {
-    // Un arrêt n'est pas une enseigne : les poteaux « Bastille » faisaient
-    // proposer « afficher tous les Bastille » comme s'il s'agissait d'une chaîne.
-    if (place.group === "transport") continue;
-    const name = normalizeText(place.name);
-    const compact = name.replace(/ /g, "");
-    const hit = terms.some((term) => name.startsWith(term) || compact.startsWith(term.replace(/ /g, "")));
-    if (!hit) continue;
-    counts.set(place.name, (counts.get(place.name) ?? 0) + 1);
-  }
+  // Un nom d'enseigne revient à plusieurs endroits de la carte : ce décompte
+  // fait remonter les vraies enseignes avant les commerces isolés. Un arrêt
+  // n'en est pas une (les poteaux « Bastille »), un musée non plus (`chainSites`).
+  const counts = chainSites(
+    Array.from(seen.values(), ({ place }) => place),
+    (placeName) => {
+      const name = normalizeText(placeName);
+      const compact = name.replace(/ /g, "");
+      return terms.some((term) => name.startsWith(term) || compact.startsWith(term.replace(/ /g, "")));
+    },
+  );
 
   // Un nom qui ne revient qu'une fois est un commerce, pas une enseigne : la
   // proposition « afficher tous les… » n'aurait rien à afficher de plus.

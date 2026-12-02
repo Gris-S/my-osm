@@ -2375,10 +2375,17 @@ clé commerciale), **monde entier**. Mesuré avant : Photon répond en ~1 s (3 �
   « opérateur », « station » pas « stationery ») ; `emergency` est écarté
   (« station » désignait un poste de sauvetage) ; « poste » est ajouté à la main
   au bureau de poste (`EXTRA_NAMES`), seule entorse.
-- **Une catégorie tapée ne propose pas « Afficher tous les … »** : la liste se
-  remplissait de « tous les Pharmacie du Marais ». Les enseignes du
-  dictionnaire s'ajoutent aux propositions : nom exact, surnom, ou début d'au
-  moins la moitié du nom (« gare » ne propose pas « GarentaDAY »).
+- **Une catégorie tapée en entier a sa ligne « Afficher tous les … »**, une
+  seule, qui cherche **par étiquette** (`shop=bakery`) dans la zone visible
+  (demande explicite, 2 décembre 2026 : « boulangerie » n'en avait aucune, et
+  la ligne obtenue sur « boulang » ne rendait que les commerces *appelés*
+  « Boulangerie »). Elle ne propose toujours pas les enseignes de ce nom — la
+  liste se remplissait de « tous les Pharmacie du Marais ». La catégorie est
+  **dite** par la barre (`categoryAll`) et voyage avec la recherche
+  (`runBrandSearch(query, category)`, historique compris) : elle n'est jamais
+  devinée du texte, sinon l'enseigne « Casino » afficherait les casinos. Les
+  enseignes du dictionnaire s'ajoutent aux propositions : nom exact, surnom,
+  ou début d'au moins la moitié du nom (« gare » ne propose pas « GarentaDAY »).
 - **Le Service Worker ne précharge pas les catégories** (`search-categories-*`
   dans `globIgnores`) : une langue se met en cache quand elle sert.
 - **Écartés, à ne pas reprendre** : Nominatim (sa politique interdit la
@@ -3910,9 +3917,14 @@ croquis à l'appui ; scénario `recherche-refonte`) :
   `designatesSpecificPlace`) : rien pour une station (même à moitié tapée), une
   rue ou une adresse (numéro ou mot de voie en tête), un lieu unique nommé
   exactement. **Un nom qui se répète parmi les commerces l'emporte** : une voie
-  privée « Mcdonald's » à Amilly ne doit pas cacher l'enseigne. Les arrêts ne
-  comptent plus pour reconnaître une enseigne (`suggestBrands`) : les poteaux
-  « Bastille » faisaient proposer « tous les Bastille ».
+  privée « Mcdonald's » à Amilly ne doit pas cacher l'enseigne. **Se répéter,
+  c'est être à deux endroits distincts** (`chainSites`, plus de 300 m) **et ne
+  pas être un musée, un monument, un parc ni un arrêt** : « Musée d'Orsay »
+  revenait deux fois du géocodeur (le bâtiment et son point, à dix mètres),
+  avec l'embarcadère et la station de vélos à son nom, « Musée de l'Armée » à
+  Paris, Stockholm et Alger — et recevait « Afficher tous les … » (constaté,
+  2 décembre 2026). Les chaînes de cinémas viennent du dictionnaire. La même
+  règle sert à la carte (`suggestBrands`) et aux résultats (`SearchBar`).
 - **Une station ne doit pas se noyer dans ses propres morceaux** (constaté sur
   « opera », 19 septembre 2026 : cinq résultats sur huit étaient la même
   station, dont quatre quais listés comme des adresses, et Opéra Garnier ou

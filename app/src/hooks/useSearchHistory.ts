@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Place } from "../types";
 import { normalizeText } from "../search/textMatch";
+import type { PlaceCategory } from "../services/overpass";
 
 // ---------------------------------------------------------------------------
 // Historique des recherches (barre de recherche principale).
@@ -29,7 +30,7 @@ const MAX_ENTRIES = 20;
  */
 export type SearchHistoryEntry =
   | { kind: "place"; label: string; place: Place }
-  | { kind: "brand"; label: string };
+  | { kind: "brand"; label: string; category?: PlaceCategory };
 
 function isValidEntry(value: unknown): value is SearchHistoryEntry {
   if (typeof value !== "object" || value === null) return false;

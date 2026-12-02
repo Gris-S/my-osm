@@ -185,6 +185,14 @@ export interface BrandSearchResult {
   complete: boolean;
 }
 
+/** Une catégorie de lieux, telle qu'OSM l'étiquette (`shop=bakery`). */
+export interface PlaceCategory {
+  key: string;
+  value: string;
+}
+
+const TAG_PART = /^[a-z0-9_:]+$/i;
+
 /**
  * Tous les lieux d'une enseigne dans l'emprise donnée, **en une seule requête**.
  *
@@ -202,15 +210,21 @@ export interface BrandSearchResult {
 export async function searchBrandPlaces(
   query: string,
   bbox: [number, number, number, number],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  category?: PlaceCategory
 ): Promise<BrandSearchResult> {
   const wanted = normalizeText(query);
   if (!wanted) return { places: [], complete: true };
 
   const [south, west, north, east] = bbox.map((value) => Number(value.toFixed(5)));
+  // Une catégorie (« boulangerie ») se cherche par son étiquette, pas par son
+  // nom : par le nom, on n'obtenait que les commerces appelés « Boulangerie ».
+  // L'étiquette vient du dictionnaire ; écrite autrement, elle n'est pas envoyée.
+  const byTag = category && TAG_PART.test(category.key) && TAG_PART.test(category.value) ? category : null;
+  const filter = byTag ? `["${byTag.key}"="${byTag.value}"]["name"]` : `["name"~"^${overpassPattern(query.trim())}",i]`;
   const overpassQuery =
     `[out:json][timeout:25];` +
-    `nwr["name"~"^${overpassPattern(query.trim())}",i](${south},${west},${north},${east});` +
+    `nwr${filter}(${south},${west},${north},${east});` +
     `out center ${CONFIG.BRAND_SEARCH_LIMIT};`;
 
   const attempts = overpassUrlsFor(bbox).map(
@@ -226,7 +240,7 @@ export async function searchBrandPlaces(
   const places: Place[] = [];
   for (const element of data.elements) {
     const place = elementToPlace(element);
-    if (place && matchesBrand(place.name, wanted)) places.push(place);
+    if (place && (byTag || matchesBrand(place.name, wanted))) places.push(place);
   }
 
   return { places, complete: data.elements.length < CONFIG.BRAND_SEARCH_LIMIT };

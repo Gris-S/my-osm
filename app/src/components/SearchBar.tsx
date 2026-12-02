@@ -5,7 +5,8 @@ import { CONFIG } from "../config";
 import { usePlaceSearch } from "../hooks/usePlaceSearch";
 import { matchHistory, useSearchHistory, type SearchHistoryEntry } from "../hooks/useSearchHistory";
 import { HOME_WORK_ROLES, type HomeWork, type HomeWorkRole } from "../hooks/useHomeWork";
-import { suggestBrands } from "../services/tilePois";
+import { chainSites, suggestBrands } from "../services/tilePois";
+import type { PlaceCategory } from "../services/overpass";
 import { matchBrands, matchCategory } from "../search/dictionaries";
 import { matchesBrand } from "../services/geocode";
 import { useI18n } from "../i18n";
@@ -38,7 +39,7 @@ interface SearchBarProps {
   /** Lance l'itinéraire depuis la position actuelle jusqu'à ce lieu. */
   onRouteTo: (place: Place) => void;
   /** Demande d'afficher tous les lieux d'une enseigne sur la carte. */
-  onSearchBrand: (brand: string) => void;
+  onSearchBrand: (brand: string, category?: PlaceCategory) => void;
   /**
    * Rendu sous la barre, après les résultats : le bandeau d'enseigne s'y range
    * plutôt que de flotter par-dessus la liste des suggestions.
@@ -157,6 +158,16 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
   }, [assigning, trimmed, home, work, t]);
 
   /**
+   * La catégorie tapée en entier (« boulangerie », « pharmacies ») : elle a sa
+   * ligne « Afficher tous les … », qui cherche par étiquette dans la zone
+   * visible (demande explicite, 2 décembre 2026 — elle n'en avait aucune).
+   */
+  const categoryAll = useMemo((): PlaceCategory | null => {
+    const match = dictionaries && trimmed.length >= 2 ? matchCategory(dictionaries, trimmed) : null;
+    return match?.exact ? { key: match.key, value: match.value } : null;
+  }, [dictionaries, trimmed]);
+
+  /**
    * Enseignes reconnues pour la saisie en cours.
    *
    * La proposition « afficher tous les… » ne vaut que pour une enseigne : sur
@@ -169,25 +180,23 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
    */
   const suggestions = useMemo(() => {
     if (trimmed.length < 2) return [];
-    // Une catégorie tapée (« pharmacie ») : ses lieux les plus proches sont la
-    // réponse, pas « Afficher tous les Pharmacie du Marais ».
-    if (dictionaries && matchCategory(dictionaries, trimmed)?.exact) return [];
+    // Une catégorie tapée (« pharmacie ») a sa propre ligne (`categoryAll`),
+    // pas « Afficher tous les Pharmacie du Marais ».
+    if (categoryAll) return [];
     const wanted = normalizeText(trimmed);
 
-    const repeated = new Map<string, number>();
-    for (const place of results) {
-      if (!place.group) continue; // rue, adresse, lieu-dit : pas une enseigne
-      if (!matchesBrand(place.name, wanted) && !normalizeText(place.name).startsWith(wanted)) continue;
-      repeated.set(place.name, (repeated.get(place.name) ?? 0) + 1);
-    }
-    const fromResults = [...repeated].filter(([, count]) => count >= 2).map(([name]) => name);
+    // Rue, adresse, lieu-dit, musée, arrêt : pas une enseigne. Et le même
+    // endroit vu deux fois n'en fait pas deux (`chainSites`).
+    const fromResults = [...chainSites(results, (name) => matchesBrand(name, wanted) || normalizeText(name).startsWith(wanted))]
+      .filter(([, count]) => count >= 2)
+      .map(([name]) => name);
 
     // Les enseignes du monde entier (name-suggestion-index) : le nom exact, un
     // surnom connu, ou un début de nom assez long (`matchBrands`) — une seule,
     // pour ne pas noyer la liste sous « Afficher tous les … ».
     const fromDictionary = dictionaries ? matchBrands(dictionaries, trimmed, 1) : [];
     return [...new Set([...suggestBrands(trimmed), ...fromResults, ...fromDictionary])].slice(0, 3);
-  }, [trimmed, results, dictionaries]);
+  }, [trimmed, results, dictionaries, categoryAll]);
 
   /**
    * Des coordonnées ou un lien de carte collés (Google Maps, Plans, OSM, Waze…)
@@ -228,8 +237,7 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
         // Se répète : sur la carte (enseigne reconnue) ou parmi les commerces
         // trouvés — les arrêts et les adresses ne comptent pas.
         suggestions.some((brand) => normalizeText(brand) === normalizeText(name)) ||
-        results.filter((place) => resultKind(place) === "place" && normalizeText(place.name) === normalizeText(name))
-          .length >= 2
+        [...chainSites(results, (other) => normalizeText(other) === normalizeText(name)).values()].some((count) => count >= 2)
       ),
     [trimmed, entries, suggestions, results]
   );
@@ -244,9 +252,9 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
   );
   const badges = useStopBadges(useMemo(() => [...recentEntries, ...entries], [recentEntries, entries]));
 
-  function handleBrand(brand: string) {
-    onSearchBrand(brand);
-    remember({ kind: "brand", label: brand });
+  function handleBrand(brand: string, category?: PlaceCategory) {
+    onSearchBrand(brand, category);
+    remember({ kind: "brand", label: brand, category });
     setQuery(brand);
     setOpen(false);
   }
@@ -302,7 +310,7 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
    */
   function handleRecent(entry: SearchHistoryEntry) {
     if (entry.kind === "brand") {
-      handleBrand(entry.label);
+      handleBrand(entry.label, entry.category);
       return;
     }
     handleSelect(entry.place);
@@ -413,13 +421,26 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
               </ResultIconCell>
               <div className="search-result-text">
                 <div className="search-result-name">{entry.label}</div>
-                {entry.kind === "brand" && <div className="search-result-address">{t("search.recentBrand")}</div>}
+                {entry.kind === "brand" && (
+                  <div className="search-result-address">{t(entry.category ? "search.recentCategory" : "search.recentBrand")}</div>
+                )}
               </div>
               {/* Une recherche récente se distingue d'un résultat par cette
                   horloge discrète : l'icône de gauche dit ce qu'elle désigne. */}
               <Clock size={13} className="search-result-recent" aria-label={t("search.recent")} />
             </button>
           ))}
+          {!assigning && categoryAll && (
+            <button className="search-result is-brand" onClick={() => handleBrand(trimmed, categoryAll)}>
+              <ResultIconCell>
+                <Store size={17} />
+              </ResultIconCell>
+              <div className="search-result-text">
+                <div className="search-result-name">{t("search.brandAll", { brand: trimmed })}</div>
+                <div className="search-result-address">{t("search.categoryHint")}</div>
+              </div>
+            </button>
+          )}
           {!assigning && !specific && suggestions.map((brand) => (
             <button key={brand} className="search-result is-brand" onClick={() => handleBrand(brand)}>
               <ResultIconCell>
