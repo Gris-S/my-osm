@@ -3126,14 +3126,25 @@ const SCENARIOS = [
       await js("(()=>{localStorage.setItem('osm-local:traffic','1');return true})()");
       await recharger();
       await connecter();
+      // L'appli se recale sur la position du téléphone quelques secondes après
+      // le chargement : viser avant, c'est toucher la carte une fois partie ailleurs.
+      await dodo(10_000);
       // On vise un incident réel du flux, où qu'il soit : un soir calme, il n'y
       // en avait aucun au centre de Paris (2 décembre 2026, 710 dans le flux).
       const donnees = `(async()=>{const s=window.__myosm?.map?.getSource('traffic-event-source');
         return s?(await s.getData()).features.filter((f)=>f.geometry.type==='Point'):[]})()`;
       if (!verifier("le flux d'incidents est chargé", await attendreQue(`${donnees}.then((f)=>f.length>0)`, 45_000))) return;
-      const cible = await js(`(async()=>{const m=window.__myosm.map;const f=(await ${donnees})[0];
-        m.jumpTo({center:f.geometry.coordinates,zoom:13,bearing:0,pitch:0});await new Promise((r)=>setTimeout(r,3000));
-        const p=m.project(f.geometry.coordinates);return {x:p.x,y:p.y,nature:String(f.properties.kind)}})()`);
+      // Un incident **seul sous le doigt** : une station-service ou un arrêt
+      // posé au même endroit passe avant lui, et c'est voulu (premier essai :
+      // la fiche d'une station s'ouvrait à la place de la bulle).
+      const cible = await js(`(async()=>{const m=window.__myosm.map;const fond='openmaptiles';
+        for(const f of (await ${donnees}).slice(0,25)){
+          m.jumpTo({center:f.geometry.coordinates,zoom:14,bearing:0,pitch:0});await new Promise((r)=>setTimeout(r,2500));
+          const p=m.project(f.geometry.coordinates);
+          const autour=m.queryRenderedFeatures([[p.x-30,p.y-30],[p.x+30,p.y+30]]).filter((x)=>x.source!==fond);
+          if(autour.length&&autour.every((x)=>x.source==='traffic-event-source'))return {x:p.x,y:p.y,nature:String(f.properties.kind),lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]};
+        }
+        return null})()`);
       if (!verifier("un incident est visé", cible !== null, cible ? cible.nature : "")) return;
       // Un doigt envoyé à l'aveugle tombe sur ce que le téléphone affiche : on ne
       // touche que si MY OSM est bien devant (ce soir-là, l'écran était ailleurs).
@@ -3141,8 +3152,11 @@ const SCENARIOS = [
       const densite = await js("window.devicePixelRatio");
       adb("shell", "input", "tap", String(Math.round(cible.x * densite)), String(Math.round(cible.y * densite)));
       const bulle = (await attendre(".traffic-popup", 6000)) ? await texte(".traffic-popup") : null;
+      const glisse = await js(`(()=>{const m=window.__myosm.map;const p=m.project([${cible.lon},${cible.lat}]);return Math.round(Math.hypot(p.x-${cible.x},p.y-${cible.y}))})()`);
+      verifier("la carte n'a pas bougé sous le doigt", glisse <= 2, `${glisse} px`);
       verifier("la bulle dit sa nature", !!bulle && bulle.trim().length > 3, (bulle ?? "pas de bulle").replace(/\s+/g, " ").slice(0, 160));
-      verifier("aucune fiche d'adresse ne s'ouvre à la place", !(await js("!!document.querySelector('.sheet')")));
+      const fiche = await texte(".sheet");
+      verifier("aucune fiche ne s'ouvre à la place", fiche === null, (fiche ?? "").slice(0, 80));
       capture("45-incident-trafic");
     },
   },
