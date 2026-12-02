@@ -422,6 +422,37 @@ public class WebSearchPlugin extends Plugin {
         else cleanUp();
     }
 
+    /**
+     * Cookies et stockage des sites visités. L'application elle-même n'utilise
+     * pas de cookies ; son stockage local (origine `https://localhost`) est épargné.
+     */
+    private static void wipe() {
+        CookieManager.getInstance().removeAllCookies(null);
+        WebStorage storage = WebStorage.getInstance();
+        storage.getOrigins(origins -> {
+            if (origins == null) return;
+            for (Object origin : ((Map<?, ?>) origins).keySet()) {
+                String name = String.valueOf(origin);
+                if (!name.contains("://localhost")) storage.deleteOrigin(name);
+            }
+        });
+    }
+
+    /**
+     * Au lancement aussi : l'application balayée fenêtre ouverte n'a pas eu le
+     * temps du ménage, et les cookies des sites visités restaient jusqu'à la
+     * prochaine recherche.
+     */
+    @Override
+    public void load() {
+        wipe();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        dismiss();
+    }
+
     /** Ferme sans rien laisser derrière : page, historique, cookies, stockage des sites. */
     private void cleanUp() {
         handler.removeCallbacks(inspect);
@@ -434,17 +465,7 @@ public class WebSearchPlugin extends Plugin {
             web.destroy();
             web = null;
         }
-        // L'application elle-même n'utilise pas de cookies ; son stockage local
-        // (origine `https://localhost`) est épargné.
-        CookieManager.getInstance().removeAllCookies(null);
-        WebStorage storage = WebStorage.getInstance();
-        storage.getOrigins(origins -> {
-            if (origins == null) return;
-            for (Object origin : ((Map<?, ?>) origins).keySet()) {
-                String name = String.valueOf(origin);
-                if (!name.contains("://localhost")) storage.deleteOrigin(name);
-            }
-        });
+        wipe();
         barTitle = null;
         barSubtitle = null;
         bar = null;

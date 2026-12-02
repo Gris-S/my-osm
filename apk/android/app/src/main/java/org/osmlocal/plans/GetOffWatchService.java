@@ -171,12 +171,24 @@ public class GetOffWatchService extends Service implements LocationListener {
             stopSelf();
             return;
         }
-        // Le train est en avance ou en retard sur l'horaire : l'alarme glisse d'autant.
-        long now = System.currentTimeMillis();
-        long at = Math.max(now, times[last - 1] + now - timeAt(times, position));
-        if (Math.abs(at - alarmAt) < RETIME_MS) return;
+        long at = retimed(times, position, System.currentTimeMillis());
+        if (at < 0 || Math.abs(at - alarmAt) < RETIME_MS) return;
         alarmAt = at;
         GetOffAlertReceiver.schedule(this, at, title, body);
+    }
+
+    /**
+     * L'heure de l'alarme d'après un relevé : le train est en avance ou en retard
+     * sur l'horaire, elle glisse d'autant. -1 si le relevé ne dit rien.
+     *
+     * **Avant le départ prévu, il ne dit rien** : on attend sur le quai, au rang 0,
+     * et recaler là-dessus avançait l'alarme d'autant de minutes qu'il en restait à
+     * attendre. Descendu sous terre, plus aucun relevé ne la corrigeait : elle
+     * sonnait quatre minutes trop tôt pour quatre minutes d'attente.
+     */
+    static long retimed(long[] times, double position, long now) {
+        if (now < times[0]) return -1;
+        return Math.max(now, times[times.length - 2] + now - timeAt(times, position));
     }
 
     /**

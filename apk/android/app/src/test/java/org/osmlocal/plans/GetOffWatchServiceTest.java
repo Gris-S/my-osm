@@ -29,4 +29,21 @@ public class GetOffWatchServiceTest {
         assertEquals(210_000, GetOffWatchService.timeAt(times, 1.5));
         assertEquals(300_000, GetOffWatchService.timeAt(times, 2));
     }
+
+    // Le défaut du 2 décembre 2026 : un relevé pris sur le quai, quatre minutes
+    // avant le départ, avançait l'alarme de quatre minutes.
+    @Test
+    public void keepsTheAlarmWhileWaitingOnThePlatform() {
+        long[] times = { 240_000, 360_000, 540_000 };
+        assertEquals(-1, GetOffWatchService.retimed(times, 0, 0));
+    }
+
+    @Test
+    public void slidesTheAlarmWithTheTrain() {
+        long[] times = { 0, 120_000, 300_000 };
+        // À l'heure, à mi-chemin du premier tronçon : l'avant-dernière station à son horaire.
+        assertEquals(120_000, GetOffWatchService.retimed(times, 0.5, 60_000));
+        // Deux minutes de retard au même endroit : l'alarme recule de deux minutes.
+        assertEquals(240_000, GetOffWatchService.retimed(times, 0.5, 180_000));
+    }
 }
