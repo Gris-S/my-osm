@@ -23,7 +23,6 @@ import {
   putRegion,
   searchEntries,
   storageEstimate,
-  storeName,
   type OfflineRegion,
 } from "./store";
 import { footprintTiles, type Bbox } from "./tiles";
@@ -31,7 +30,7 @@ import type { Area } from "./area";
 
 export type { OfflineRegion, Progress };
 export { formatBytes, estimateVectorBytes, estimateRasterBytes, countTiles } from "./tiles";
-export { freeBytes, listRegions, storageEstimate, storeName };
+export { freeBytes, listRegions, storageEstimate };
 
 /** Crée l'enregistrement d'une zone, avant tout téléchargement. */
 export function newRegion(params: {

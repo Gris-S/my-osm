@@ -25,30 +25,43 @@ export function useBrandSearch() {
     viewportRef.current = bbox;
   }, []);
 
+  // La recherche en cours. Fermée ou remplacée avant sa réponse, elle se tait :
+  // sinon ses résultats se posaient sur la carte après coup, sans bandeau, et
+  // remplaçaient les catégories (ou, sur un échec, vidaient la carte).
+  const pending = useRef<AbortController | null>(null);
+
   const runBrandSearch = useCallback(async (query: string) => {
     const bbox = viewportRef.current;
     if (!bbox) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setBrand(query);
     setBrandStale(false);
     setBrandLoading(true);
     setBrandFailed(false);
     try {
-      const { places, complete } = await searchBrandPlaces(query, bbox);
+      const { places, complete } = await searchBrandPlaces(query, bbox, controller.signal);
+      if (controller.signal.aborted) return;
       setBrandPlaces(places);
       setBrandComplete(complete);
     } catch {
+      if (controller.signal.aborted) return;
       // Un service injoignable n'est pas une absence de magasins : le bandeau
       // doit dire l'un et pas l'autre.
       setBrandPlaces([]);
       setBrandFailed(true);
     } finally {
-      setBrandLoading(false);
+      if (pending.current === controller) setBrandLoading(false);
     }
   }, []);
 
   const handleBrandStale = useCallback(() => setBrandStale(true), []);
 
   const closeBrand = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+    setBrandLoading(false);
     setBrand(null);
     setBrandPlaces(null);
     setBrandStale(false);

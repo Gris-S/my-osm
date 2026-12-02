@@ -32,5 +32,5 @@ export function useMap3D() {
 
   const toggle3D = useCallback(() => setIs3D((prev) => !prev), []);
 
-  return { is3D, setIs3D, toggle3D };
+  return { is3D, toggle3D };
 }

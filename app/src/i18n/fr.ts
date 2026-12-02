@@ -341,6 +341,7 @@ export const fr = {
   // Lieux enregistrés
   "bookmarks.aria": "Lieux enregistrés",
   "bookmarks.empty": "Aucun lieu enregistré ici.",
+  "bookmarks.saveFailed": "Stockage plein : ce changement dans vos lieux enregistrés sera perdu à la fermeture. Supprimez une trace ou un dossier.",
   "bookmarks.show": "Afficher sur la carte",
   "bookmarks.hide": "Masquer sur la carte",
   "bookmarks.tour": "Parcours par ces lieux",

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Bike, Check, Footprints, FolderPlus, Route, X } from "lucide-react";
 import type { NavMode } from "../navigation/route";
 import { useI18n } from "../i18n";
@@ -32,7 +33,7 @@ export function GeoFileCard({
 }) {
   const { t, tp } = useI18n();
   useBackClose(true, onClose);
-  const length = file ? tracksLength(file.tracks) : 0;
+  const length = useMemo(() => (file ? tracksLength(file.tracks) : 0), [file]);
   return (
     <div className="geofile-card" role="status">
       <Route size={20} className="geofile-icon" />

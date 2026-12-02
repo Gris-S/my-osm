@@ -31,10 +31,6 @@ export function useBasemap() {
   }, [basemap]);
 
   const setBasemap = useCallback((next: Basemap) => setBasemapState(next), []);
-  const toggleBasemap = useCallback(
-    () => setBasemapState((prev) => (prev === "satellite" ? "standard" : "satellite")),
-    []
-  );
 
-  return { basemap, setBasemap, toggleBasemap };
+  return { basemap, setBasemap };
 }

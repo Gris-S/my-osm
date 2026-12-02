@@ -59,7 +59,6 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
   const { t } = useI18n();
   const contrib = useOsmContrib();
   const connected = contrib.account.kind === "ok";
-  useBackClose(true, onClose);
 
   // Le nom : ce qui avait été tapé dans la recherche (demande explicite) — le
   // nom du lieu, lui, vient de la page et n'est souvent qu'une adresse
@@ -77,6 +76,12 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
   const [pin, setPin] = useState({ lat: place.lat, lon: place.lon });
   const [dupes, setDupes] = useState<{ key: string; list: Nearby[] | null; error: boolean } | null>(null);
   const [sending, setSending] = useState<SendStep | null>(null);
+  // Pendant l'envoi, rien ne ferme — ni le geste retour, ni Échap, ni la croix,
+  // ni le voile : on ne saurait plus si le lieu est parti, et l'échec serait perdu.
+  // Le geste reste inscrit et ne fait rien : désinscrit, il fermerait ce qui est dessous.
+  useBackClose(true, () => {
+    if (!sending) onClose();
+  });
   const [failure, setFailure] = useState<{ key: TranslationKey; detail?: string } | null>(null);
 
   const set = (field: keyof ContribForm) => (event: { target: { value: string } }) =>
@@ -84,11 +89,11 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !sending) onClose();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, sending]);
 
   // --- La carte de l'épingle ------------------------------------------------
   // Une instance à part, petite, créée à l'ouverture et détruite à la
@@ -114,6 +119,10 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
     marker.on("dragend", () => {
       const at = marker.getLngLat();
       setPin({ lat: at.lat, lon: at.lng });
+      // La carte se reconstruit au changement de thème : elle doit reposer
+      // l'épingle là où on l'a mise, pas au point de départ — c'est la position
+      // glissée qui part vers OpenStreetMap.
+      start.current = { lat: at.lat, lon: at.lng };
     });
     return () => {
       marker.remove();
@@ -186,8 +195,6 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
   }
 
   return (
-    // Pendant l'envoi, un toucher à côté ne ferme pas : on ne saurait plus si le
-    // lieu est parti.
     <div className="modal-backdrop" onClick={sending ? undefined : onClose}>
       <div
         className="settings-dialog osm-dialog"
@@ -200,7 +207,7 @@ export function OsmContribDialog({ place, theme, onClose, onPublished }: OsmCont
           <h2 className="settings-title" id="osm-title">
             {t("osm.dialog.title")}
           </h2>
-          <button className="settings-close" onClick={onClose} aria-label={t("sheet.close")}>
+          <button className="settings-close" onClick={onClose} disabled={!!sending} aria-label={t("sheet.close")}>
             <X size={18} />
           </button>
         </div>

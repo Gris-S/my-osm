@@ -412,11 +412,6 @@ export async function requestPersistence(): Promise<boolean> {
   }
 }
 
-/** Nom du magasin en vigueur, pour le dire dans l'interface. */
-export async function storeName(): Promise<"opfs" | "cache" | "device"> {
-  return (await tileStore()).name;
-}
-
 /**
  * Place occupée et place totale. Dans l'APK : le poids écrit des zones, et ce
  * qui reste libre sur le disque. Dans un navigateur : son estimation du quota.

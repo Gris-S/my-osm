@@ -447,6 +447,51 @@ function reveiller() {
   adb("shell", "monkey", "-p", PAQUET, "-c", "android.intent.category.LAUNCHER", "1");
 }
 
+// --- Les relevés de coût ------------------------------------------------------
+
+/** Les processus de l'application et de son moteur de rendu (WebView isolée). */
+const pidsAppli = () =>
+  adb("shell", "ps", "-A", "-o", "PID,NAME").split("\n").filter((l) => /org\.osmlocal\.plans|webview.*sandboxed|com\.google\.android\.webview:sandboxed/.test(l))
+    .map((l) => l.trim().split(/\s+/)[0]);
+
+/** Temps processeur consommé jusqu'ici, en tics de 10 ms (`/proc/<pid>/stat`). */
+const ticks = () => {
+  let total = 0;
+  for (const pid of pidsAppli()) {
+    try {
+      const f = adb("shell", "cat", `/proc/${pid}/stat`).split(") ")[1].split(" ");
+      total += Number(f[11]) + Number(f[12]);
+    } catch { /* processus parti */ }
+  }
+  return total;
+};
+
+const images = () => {
+  const m = /Total frames rendered: (\d+)/.exec(adb("shell", "dumpsys", "gfxinfo", PAQUET));
+  return m ? Number(m[1]) : 0;
+};
+
+/** Cœurs occupés et images produites par seconde, sur la durée donnée. */
+async function coutPendant(ms) {
+  const t0 = ticks(), i0 = images(), d0 = Date.now();
+  await dodo(ms);
+  const secondes = (Date.now() - d0) / 1000;
+  return { coeurs: (ticks() - t0) / 100 / secondes, ips: (images() - i0) / secondes };
+}
+
+/** Mémoire réellement occupée (PSS) par l'application et son moteur de rendu, en Mo. */
+const memoireMo = () => {
+  let ko = 0;
+  for (const pid of pidsAppli()) {
+    try {
+      ko += Number(/TOTAL PSS:\s+(\d+)/.exec(adb("shell", "dumpsys", "meminfo", pid))?.[1] ?? 0);
+    } catch { /* processus parti */ }
+  }
+  return ko / 1024;
+};
+
+const mediane = (valeurs) => [...valeurs].sort((a, b) => a - b)[Math.floor(valeurs.length / 2)];
+
 // --- Le rapport -------------------------------------------------------------
 
 const resultats = [];
@@ -2996,32 +3041,11 @@ const SCENARIOS = [
       if (!depart) return;
       await js("(()=>{window.__parcoursRouler();return true})()");
       await dodo(6000);
-      const pids = () =>
-        adb("shell", "ps", "-A", "-o", "PID,NAME").split("\n").filter((l) => /org\.osmlocal\.plans|webview.*sandboxed|com\.google\.android\.webview:sandboxed/.test(l))
-          .map((l) => l.trim().split(/\s+/)[0]);
-      const ticks = () => {
-        let total = 0;
-        for (const pid of pids()) {
-          try {
-            const f = adb("shell", "cat", `/proc/${pid}/stat`).split(") ")[1].split(" ");
-            total += Number(f[11]) + Number(f[12]);
-          } catch { /* processus parti */ }
-        }
-        return total;
-      };
-      const images = () => {
-        const m = /Total frames rendered: (\d+)/.exec(adb("shell", "dumpsys", "gfxinfo", PAQUET));
-        return m ? Number(m[1]) : 0;
-      };
       const mesurer = async (libelle, frameMs, pixelShare) => {
         await js(`(()=>{const t=window.__myosm.navTuning;t.frameMs=${frameMs};t.pixelShare=${pixelShare};
           window.__myosm.map.setPixelRatio(window.devicePixelRatio*${pixelShare});return true})()`);
         await dodo(3000);
-        const t0 = ticks(), i0 = images(), d0 = Date.now();
-        await dodo(20_000);
-        const secondes = (Date.now() - d0) / 1000;
-        const coeurs = (ticks() - t0) / 100 / secondes;
-        const ips = (images() - i0) / secondes;
+        const { coeurs, ips } = await coutPendant(20_000);
         verifier(libelle, true, `${coeurs.toFixed(2)} cœur(s), ${ips.toFixed(0)} images/s`);
       };
       const temp = () => Number(/temperature: (\d+)/.exec(adb("shell", "dumpsys", "battery"))?.[1] ?? 0) / 10;
@@ -3034,6 +3058,89 @@ const SCENARIOS = [
       await mesurer("à l'arrêt (feu rouge), 60 images/s", 1000 / 60, 0.85);
       capture("44-chauffe");
       await arreterGuidage();
+    },
+  },
+
+  {
+    id: "mesure-demarrage",
+    titre: "Ce que coûte un démarrage à froid, jusqu'à la carte dessinée",
+    /**
+     * Mesure, pas vérification (2 décembre 2026). Cinq démarrages à froid ;
+     * pour chacun, le moment où la carte est entièrement dessinée et le temps
+     * pendant lequel le fil principal est resté bloqué dans les huit premières
+     * secondes (tâches longues : c'est là que se lit le poids du JavaScript
+     * chargé au lancement, indépendamment du réseau).
+     */
+    async executer() {
+      await scene();
+      const cartes = [], blocages = [], peintures = [];
+      for (let essai = 0; essai < 5; essai++) {
+        adb("shell", "am", "force-stop", PAQUET);
+        await dodo(1500);
+        adb("shell", "am", "start", "-W", "-n", `${PAQUET}/.MainActivity`);
+        let carte = 0;
+        const fin = Date.now() + 30_000;
+        while (!carte && Date.now() < fin) {
+          try {
+            if (ws?.readyState !== 1) {
+              rediriger();
+              await attacher();
+            }
+            carte = await js("window.__myosm?.map?.loaded?.() ? performance.now() : 0");
+          } catch { /* la WebView n'est pas encore là */ }
+          if (!carte) await dodo(100);
+        }
+        if (!carte) {
+          verifier(`démarrage ${essai + 1} : la carte se dessine`, false, "rien au bout de 30 s");
+          continue;
+        }
+        await attendreQue("performance.now() > 8300", 12_000);
+        const releve = JSON.parse(await js(`new Promise((ok)=>{const l=[];
+          const o=new PerformanceObserver((x)=>l.push(...x.getEntries()));o.observe({type:'longtask',buffered:true});
+          setTimeout(()=>{o.disconnect();ok(JSON.stringify({
+            blocage:l.filter((e)=>e.startTime<8000).reduce((s,e)=>s+e.duration,0),
+            peinture:performance.getEntriesByType('paint').find((e)=>e.name==='first-contentful-paint')?.startTime??0}))},300)})`));
+        cartes.push(carte);
+        blocages.push(releve.blocage);
+        peintures.push(releve.peinture);
+        verifier(`démarrage ${essai + 1}`, true,
+          `carte dessinée à ${(carte / 1000).toFixed(2)} s, premier affichage à ${(releve.peinture / 1000).toFixed(2)} s, fil principal bloqué ${Math.round(releve.blocage)} ms`);
+      }
+      if (cartes.length)
+        verifier("médiane des démarrages", true,
+          `carte dessinée à ${(mediane(cartes) / 1000).toFixed(2)} s, premier affichage à ${(mediane(peintures) / 1000).toFixed(2)} s, fil principal bloqué ${Math.round(mediane(blocages))} ms`);
+      await connecter();
+      verifier("mémoire, carte affichée au repos", true, `${memoireMo().toFixed(0)} Mo`);
+    },
+  },
+
+  {
+    id: "mesure-carte",
+    titre: "Ce que coûte la carte qu'on déplace, calques allumés, hors navigation",
+    /**
+     * Mesure, pas vérification (2 décembre 2026). Paris au zoom 15,5, quatre
+     * catégories allumées ; la carte parcourt un carré et change de zoom, comme
+     * un doigt qui explore, puis s'arrête. Le carré revient à son point de
+     * départ : passé le premier tour, les tuiles viennent du cache et c'est le
+     * dessin et les écouteurs de l'application qu'on mesure, pas le réseau.
+     */
+    async executer() {
+      await scene({ filtres: '["transport","food","grocery","shop"]' });
+      await carteVers(2.3522, 48.8566, 15.5);
+      await dodo(8000);
+      await js(`(()=>{const m=window.__myosm.map;let i=0;
+        const gestes=[()=>m.panBy([500,0],{duration:1500}),()=>m.panBy([0,400],{duration:1500}),()=>m.easeTo({zoom:16.5,duration:1500}),
+          ()=>m.panBy([-500,0],{duration:1500}),()=>m.panBy([0,-400],{duration:1500}),()=>m.easeTo({zoom:15.5,duration:1500})];
+        window.__mesureGestes=setInterval(()=>gestes[i++%gestes.length](),2000);return true})()`);
+      await dodo(12_000);
+      const bouge = await coutPendant(36_000);
+      verifier("carte déplacée, quatre catégories", true, `${bouge.coeurs.toFixed(2)} cœur(s), ${bouge.ips.toFixed(0)} images/s`);
+      await js("(()=>{clearInterval(window.__mesureGestes);return true})()");
+      await dodo(4000);
+      const repos = await coutPendant(15_000);
+      verifier("carte immobile", true, `${repos.coeurs.toFixed(2)} cœur(s), ${repos.ips.toFixed(0)} images/s`);
+      const tas = await js("performance.memory ? performance.memory.usedJSHeapSize / 1048576 : 0");
+      verifier("mémoire après le parcours de la carte", true, `${memoireMo().toFixed(0)} Mo en tout, dont ${Math.round(tas)} Mo de JavaScript`);
     },
   },
 

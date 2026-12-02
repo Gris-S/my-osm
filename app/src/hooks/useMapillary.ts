@@ -41,5 +41,5 @@ export function useMapillary() {
 
   const toggleMapillary = useCallback(() => setMapillary((prev) => !prev), []);
 
-  return { mapillary, setMapillary, toggleMapillary };
+  return { mapillary, toggleMapillary };
 }

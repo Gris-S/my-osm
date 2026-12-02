@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ALL_GROUP_IDS, DEFAULT_GROUP_IDS, normalizeGroupId, type FilterGroupId } from "../filters";
 
 // ---------------------------------------------------------------------------
@@ -52,9 +52,6 @@ export function usePlaceFilters() {
     );
   }, []);
 
-  const selectAll = useCallback(() => setSelected(ALL_GROUP_IDS), []);
-  const selectNone = useCallback(() => setSelected([]), []);
-
   const state: SelectionState =
     selected.length === 0 ? "none" : selected.length === ALL_GROUP_IDS.length ? "all" : "some";
 
@@ -63,8 +60,5 @@ export function usePlaceFilters() {
     setSelected((prev) => (prev.length === ALL_GROUP_IDS.length ? [] : ALL_GROUP_IDS));
   }, []);
 
-  // Clé stable pour les effets qui doivent relancer une requête réseau.
-  const key = useMemo(() => selected.join(","), [selected]);
-
-  return { selected, key, state, isSelected, toggle, toggleAll, selectAll, selectNone };
+  return { selected, state, isSelected, toggle, toggleAll };
 }

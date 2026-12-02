@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo, useSyncExternalStore } from "react";
 import { safeColor } from "../utils/safe";
 import { normalizeGroupId, type FilterGroupId } from "../filters";
 import type { LonLat, Place } from "../types";
@@ -130,20 +130,40 @@ function readVisible(): string[] {
   }
 }
 
-function persist(key: string, value: unknown) {
+/** Rend faux si l'écriture est refusée (stockage plein) : les signets ne vivent alors que le temps de la session. */
+function persist(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* ignore : les signets resteront simplement le temps de la session */
+    return false;
   }
+}
+
+// L'échec d'écriture naît dans un effet : il se lit par `useSyncExternalStore`,
+// un `setState` posé dans l'effet redessinerait en cascade (règle du linter).
+let writeFailed = false;
+const writeListeners = new Set<() => void>();
+const subscribeWrite = (listener: () => void) => {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+};
+function reportWrite(ok: boolean) {
+  if (writeFailed === !ok) return;
+  writeFailed = !ok;
+  writeListeners.forEach((listener) => listener());
 }
 
 export function useBookmarks() {
   const [folders, setFolders] = useState<BookmarkFolder[]>(readFolders);
   const [visibleIds, setVisibleIds] = useState<string[]>(readVisible);
 
-  useEffect(() => persist(STORAGE_KEY, folders), [folders]);
-  useEffect(() => persist(VISIBLE_KEY, visibleIds), [visibleIds]);
+  // Une trace enregistrée pèse environ 2 ko par kilomètre, dans les cinq
+  // mégaoctets que toute l'application se partage : passé ce seuil, l'écriture
+  // échoue, et il faut le dire — sinon tout changement se perd à la fermeture.
+  const saveFailed = useSyncExternalStore(subscribeWrite, () => writeFailed);
+  useEffect(() => reportWrite(persist(STORAGE_KEY, folders)), [folders]);
+  useEffect(() => void persist(VISIBLE_KEY, visibleIds), [visibleIds]);
 
   const createFolder = useCallback((name: string): string => {
     const id = newId();
@@ -273,8 +293,9 @@ export function useBookmarks() {
       removePlace,
       toggleVisible,
       findSaved,
+      saveFailed,
     }),
-    [folders, visibleIds, visiblePlaces, visibleTracks, createFolder, renameFolder, recolorFolder, deleteFolder, savePlace, setFolderTracks, removePlace, toggleVisible, findSaved]
+    [folders, visibleIds, visiblePlaces, visibleTracks, createFolder, renameFolder, recolorFolder, deleteFolder, savePlace, setFolderTracks, removePlace, toggleVisible, findSaved, saveFailed]
   );
 }
 

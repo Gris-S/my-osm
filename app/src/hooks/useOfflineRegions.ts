@@ -10,7 +10,6 @@ import {
   newRegion,
   removeRegion,
   storageEstimate,
-  storeName,
   type Freshness,
   type OfflineRegion,
   type Progress,
@@ -25,8 +24,6 @@ import {
 // ---------------------------------------------------------------------------
 
 interface Options {
-  /** Zone dont le téléchargement démarre, une fois créée. */
-  onStarted?: (region: OfflineRegion) => void;
   prefs?: OfflinePrefs;
 }
 
@@ -42,7 +39,7 @@ function canDownload(prefs: OfflinePrefs | undefined): boolean {
   return true;
 }
 
-export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
+export function useOfflineRegions({ prefs }: Options = {}) {
   const [regions, setRegions] = useState<OfflineRegion[]>([]);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   // Le résultat de la vérification, qu'elle vienne du fond (`useFreshnessWatch`)
@@ -50,7 +47,6 @@ export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
   const freshnessResult = useFreshness();
   const [checking, setChecking] = useState(false);
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
-  const [store, setStore] = useState<"opfs" | "cache" | "device" | null>(null);
   const running = useRef(new Map<string, () => void>());
 
   // La réconciliation n'a lieu qu'une fois par session : à la première lecture,
@@ -74,18 +70,17 @@ export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
           regions = await listRegions();
         }
       }
-      return { regions, storage: await storageEstimate(), store: await storeName() };
+      return { regions, storage: await storageEstimate() };
     } catch {
       // IndexedDB indisponible (navigation privée sur certains navigateurs) :
       // l'application marche, simplement sans zones.
-      return { regions: [] as OfflineRegion[], storage: null, store: null };
+      return { regions: [] as OfflineRegion[], storage: null };
     }
   }, []);
 
   const apply = useCallback((stored: Awaited<ReturnType<typeof readStored>>) => {
     setRegions(stored.regions);
     setStorage(stored.storage);
-    setStore(stored.store);
   }, []);
 
   const reload = useCallback(async () => apply(await readStored()), [apply, readStored]);
@@ -113,15 +108,15 @@ export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
     }
   }, [reload]);
 
-  const start = useCallback(
-    (params: Parameters<typeof newRegion>[0]) => {
-      const region = newRegion(params);
-      setRegions((prev) => [region, ...prev]);
-      onStarted?.(region);
-
-      const handle = downloadRegion(region, (p) =>
-        setProgress((prev) => ({ ...prev, [region.id]: p })),
-      );
+  /**
+   * Suit un téléchargement qu'on lance : sa progression, son arrêt, puis la
+   * relecture du stockage. Un seul rangement pour créer, reprendre et mettre à
+   * jour — trois copies avaient divergé, et une reprise terminée gardait sa
+   * barre figée (« Terminé — N/N ») au lieu de repasser à « Prêt ».
+   */
+  const track = useCallback(
+    (region: OfflineRegion, launch: typeof refreshRegion) => {
+      const handle = launch(region, (p) => setProgress((prev) => ({ ...prev, [region.id]: p })));
       running.current.set(region.id, handle.cancel);
       void handle.promise
         .catch(() => {
@@ -136,45 +131,25 @@ export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
           });
           void reload();
         });
+    },
+    [reload],
+  );
+
+  const start = useCallback(
+    (params: Parameters<typeof newRegion>[0]) => {
+      const region = newRegion(params);
+      setRegions((prev) => [region, ...prev]);
+      track(region, downloadRegion);
       return region;
     },
-    [onStarted, reload],
+    [track],
   );
 
   /** Reprend une zone interrompue : le même travail, les tuiles déjà là en moins. */
-  const resume = useCallback(
-    (region: OfflineRegion) => {
-      const handle = downloadRegion(region, (p) =>
-        setProgress((prev) => ({ ...prev, [region.id]: p })),
-      );
-      running.current.set(region.id, handle.cancel);
-      void handle.promise.catch(() => {}).finally(() => {
-        running.current.delete(region.id);
-        void reload();
-      });
-    },
-    [reload],
-  );
+  const resume = useCallback((region: OfflineRegion) => track(region, downloadRegion), [track]);
 
   /** Mise à jour d'une zone périmée : mêmes réglages, tuiles reprises. */
-  const update = useCallback(
-    (region: OfflineRegion) => {
-      const handle = refreshRegion(region, (p) =>
-        setProgress((prev) => ({ ...prev, [region.id]: p })),
-      );
-      running.current.set(region.id, handle.cancel);
-      void handle.promise.catch(() => {}).finally(() => {
-        running.current.delete(region.id);
-        setProgress((prev) => {
-          const next = { ...prev };
-          delete next[region.id];
-          return next;
-        });
-        void reload();
-      });
-    },
-    [reload],
-  );
+  const update = useCallback((region: OfflineRegion) => track(region, refreshRegion), [track]);
 
   /**
    * Ce que la vérification a trouvé périmé, **moins ce qui a été remis à jour
@@ -258,13 +233,11 @@ export function useOfflineRegions({ onStarted, prefs }: Options = {}) {
     lastChecked,
     checking,
     storage,
-    store,
     start,
     resume,
     update,
     cancel,
     remove,
     check,
-    reload,
   };
 }

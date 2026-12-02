@@ -220,6 +220,18 @@ export const WeatherCard = memo(function WeatherCard({ coords, placeName }: Weat
 
   const { lon, lat } = coords;
 
+  // Au retour dans l'application, le relevé et la vigilance sont redemandés :
+  // ouverte le matin, l'application montrait encore le matin le soir. Le
+  // service garde dix minutes en cache, un aller-retour rapide ne coûte rien.
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setWake((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+
   // Le relevé suit le lieu observé. Un échec efface simplement l'encart : un
   // carré vide en haut de la carte vaut moins que rien du tout.
   useEffect(() => {
@@ -236,7 +248,7 @@ export const WeatherCard = memo(function WeatherCard({ coords, placeName }: Weat
       cancelled = true;
       controller.abort();
     };
-  }, [lon, lat]);
+  }, [lon, lat, wake]);
 
   // Vigilances : elles doivent se voir **sans ouvrir l'encart**, puisque
   // c'est tout leur objet — d'où cette recherche menée avec le relevé, et non
@@ -264,7 +276,7 @@ export const WeatherCard = memo(function WeatherCard({ coords, placeName }: Weat
       cancelled = true;
       controller.abort();
     };
-  }, [lon, lat]);
+  }, [lon, lat, wake]);
 
   // Fermeture au clic à l'extérieur et à Échap, comme les autres encarts.
   useEffect(() => {

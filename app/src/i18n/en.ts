@@ -297,6 +297,7 @@ export const en: Dict = {
   "layers.streetPhotosNote": "Add a Mapillary token in {file}. It is free and needs no bank card.",
 
   "bookmarks.aria": "Saved places",
+  "bookmarks.saveFailed": "Storage full: this change to your saved places will be lost when the app closes. Delete a track or a folder.",
   "bookmarks.empty": "No place saved here.",
   "bookmarks.show": "Show on the map",
   "bookmarks.hide": "Hide from the map",

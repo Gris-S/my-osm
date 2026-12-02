@@ -339,7 +339,8 @@ function DownloadPanelContent({ center, onClose }: Props) {
       vectorMaxZoom: vectorZoom,
       satelliteMaxZoom: satellite && satelliteOffered ? satZoom : null,
       reliefMaxZoom: relief ? reliefZoom : null,
-      addresses: addresses && detail !== "map" && !!addrCount,
+      // `null` = comptage pas encore revenu, ou en échec : on télécharge quand même.
+      addresses: addresses && detail !== "map" && addrCount !== 0,
       addressDepts: [],
       wiki: wiki && detail !== "map",
       wikiPhotos: wiki && wikiPhotos && detail !== "map",

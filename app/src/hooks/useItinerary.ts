@@ -132,6 +132,8 @@ export function useItinerary(devicePosition: LonLat | null, positionAt: number |
     setRoadRoute(null);
     setJourneys(null);
     setRouteError(null);
+    // Sans cela, l'itinéraire du lendemain partait à l'heure choisie la veille.
+    setWhen(null);
   }
 
   /** Remplace un point du parcours par un lieu, sans changer son rang. */
@@ -277,9 +279,12 @@ export function useItinerary(devicePosition: LonLat | null, positionAt: number |
   // étape, à la couleur de la ligne. Mémorisé, faute de quoi la carte
   // redessinerait le trajet à chaque rendu.
   const selectedJourney = routeMode === "transit" ? (journeys?.[journeyIndex] ?? null) : null;
+  // Rien tant que « Ma position » attend son premier relevé : le tracé d'avant
+  // partait d'un point qui n'est plus dans le parcours.
   const route = useMemo(
-    () => (routeMode === "transit" ? (selectedJourney ? journeyToRoute(selectedJourney) : null) : roadRoute),
-    [routeMode, selectedJourney, roadRoute]
+    () =>
+      awaitingLocation ? null : routeMode === "transit" ? (selectedJourney ? journeyToRoute(selectedJourney) : null) : roadRoute,
+    [awaitingLocation, routeMode, selectedJourney, roadRoute]
   );
 
   // Les repères du parcours sur la carte. Le rôle vient du **rang dans le
@@ -342,7 +347,6 @@ export function useItinerary(devicePosition: LonLat | null, positionAt: number |
     routeLoading,
     routeError,
     itineraryOpen,
-    stopCoords,
     awaitingLocation,
     routePoints,
     selectedJourney,

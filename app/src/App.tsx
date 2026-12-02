@@ -328,6 +328,14 @@ export default function App() {
     return () => {
       cancelled = true;
       controller.abort();
+      // Abandonnée avant la réponse (fiche fermée, autre lieu touché) : l'entrée
+      // « loading » resterait à jamais, et la fiche rouverte ne demanderait plus rien.
+      setDetails((prev) => {
+        if (prev[selectedId]?.status !== "loading") return prev;
+        const next = { ...prev };
+        delete next[selectedId];
+        return next;
+      });
     };
   }, [selectedId]);
 
@@ -532,6 +540,18 @@ export default function App() {
   /** Le panneau d'itinéraire des transports, qui prend toute la hauteur. */
   const transitPanelOpen = itineraryOpen && !guiding && routeMode === "transit";
   const transitPanelOpenRef = useLatest(transitPanelOpen);
+
+  // Stables, comme `handleMapBackgroundClick` : recréées à chaque rendu, elles
+  // faisaient rejouer `MapView` à chaque rendu d'`App` (un par degré de rotation).
+  const selectFromMapRef = useLatest(handleSelectFromMap);
+  const handleMapSelectPlace = useCallback((place: Place) => selectFromMapRef.current(place), [selectFromMapRef]);
+  const openSavedRef = useLatest(handleOpenSaved);
+  const handleMapSelectSaved = useCallback(
+    (saved: SavedPlace) => {
+      if (!transitPanelOpenRef.current) openSavedRef.current(saved);
+    },
+    [openSavedRef, transitPanelOpenRef]
+  );
 
   function handleStartItinerary() {
     if (!selectedPlace) return;
@@ -897,9 +917,7 @@ export default function App() {
         // Pendant un guidage, la trace du fichier s'efface : elle recouvrait le
         // tracé suivi, dont la partie restante ne se voyait plus.
         geoFile={guiding ? null : fileFile}
-        onSelectSaved={(saved) => {
-          if (!transitPanelOpenRef.current) handleOpenSaved(saved);
-        }}
+        onSelectSaved={handleMapSelectSaved}
         selectedPlace={selectedPlace}
         // Pendant le guidage, la flèche orientée remplace le point de position :
         // c'est la direction de marche qui compte, et deux repères superposés
@@ -940,7 +958,7 @@ export default function App() {
         flyTo={flyTarget}
         northRequest={northRequest}
         onBearingChange={setMapBearing}
-        onSelectPlace={handleSelectFromMap}
+        onSelectPlace={handleMapSelectPlace}
         onPoiStatusChange={setPoiStatus}
         onMapError={setMapError}
         onAttributionChange={setCredits}
@@ -1153,7 +1171,7 @@ export default function App() {
           // un itinéraire ou un guidage, « aucune catégorie » se posait sur le
           // panneau sans rien lui apprendre.
           status={brand || itineraryOpen || guiding ? "idle" : poiStatus}
-          mapError={mapError}
+          mapError={mapError ?? (bookmarks.saveFailed ? t("bookmarks.saveFailed") : null)}
           locationError={geolocation.error}
           // Au-dessus de la fiche ou de la colonne du guidage, comme les
           // boutons de droite : posé en bas, il passait sous la fiche d'une

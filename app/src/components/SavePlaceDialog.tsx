@@ -36,10 +36,16 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKeyDown);
-    nameRef.current?.focus();
-    nameRef.current?.select();
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  // À l'ouverture seulement. Rangé avec l'écoute d'Échap, il rejouait à chaque
+  // rendu d'`App` (`onClose` y est recréé) : le nom se resélectionnait en pleine
+  // frappe, et la touche suivante effaçait ce qui venait d'être tapé.
+  useEffect(() => {
+    nameRef.current?.focus();
+    nameRef.current?.select();
+  }, []);
 
   function confirmNewFolder() {
     const created = bookmarks.createFolder(newFolder);
