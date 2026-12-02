@@ -2,7 +2,8 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { Map as MLMap } from "maplibre-gl";
 import { CONFIG } from "../config";
 import { distance } from "../navigation/geo";
-import type { LonLat } from "../types";
+import type { LonLat, Place } from "../types";
+import { seenOfType } from "../services/tilePois";
 import { loadBikeStations, type BikeStation } from "./bikes";
 import { loadChargers, loadFuelStations, type Charger, type FuelStation } from "./fuel";
 import { applyLive, type LiveLayers } from "./layers";
@@ -58,8 +59,6 @@ const BRAND_METERS = 150;
 export function useLiveLayer(
   mapRef: RefObject<MLMap | null>,
   show: { bikes: boolean; fuel: boolean },
-  /** Les stations-service des tuiles, avec leur nom : l'enseigne vient de là. */
-  fuelPoisRef: RefObject<{ lon: number; lat: number; name: string }[]>,
 ) {
   const fuelType = useFuelType();
   const chargers = useShowingChargers();
@@ -94,9 +93,11 @@ export function useLiveLayer(
     let latest = 0;
     const controller = new AbortController();
 
-    const brandNear = (at: LonLat): string | null => {
+    // Le flux officiel des prix n'a pas d'enseigne : c'est le nom de la station
+    // d'OpenStreetMap la plus proche, parmi celles que la carte a déjà lues.
+    const brandNear = (at: LonLat, pois: Place[]): string | null => {
       let best: { name: string; meters: number } | null = null;
-      for (const poi of fuelPoisRef.current) {
+      for (const poi of pois) {
         const meters = distance(at, poi);
         if (meters <= BRAND_METERS && (!best || meters < best.meters)) best = { name: poi.name, meters };
       }
@@ -122,7 +123,8 @@ export function useLiveLayer(
         wantChargers ? loadChargers(bbox, controller.signal).catch((): Charger[] => []) : null,
       ]);
       if (cancelled || run !== latest) return;
-      for (const s of fuel ?? []) s.brand ??= brandNear(s);
+      const fuelPois = fuel?.some((s) => !s.brand) ? seenOfType("fuel") : [];
+      for (const s of fuel ?? []) s.brand ??= brandNear(s, fuelPois);
       const items = new Map<string, LiveItem>();
       for (const station of bikes ?? []) items.set(station.id, { kind: "bike", station });
       for (const station of fuel ?? []) items.set(station.id, { kind: "fuel", station });
@@ -159,7 +161,7 @@ export function useLiveLayer(
       map.off("moveend", schedule);
       map.off("idle", applyNow);
     };
-  }, [mapRef, fuelPoisRef, show.bikes, show.fuel, fuelType, chargers]);
+  }, [mapRef, show.bikes, show.fuel, fuelType, chargers]);
 
   return { shownRef, itemsRef };
 }

@@ -326,7 +326,6 @@ export const MapView = memo(function MapView({
   const liveReplacesRef = useLatest(liveReplaces);
   const liveShowRef = useLatest(liveShow);
   const onLivePickRef = useLatest(onLivePick);
-  const fuelPoisRef = useRef<{ lon: number; lat: number; name: string }[]>([]);
   // Allumer ou couper un mode change les commerces à montrer (voir `refreshPois`).
   useEffect(() => {
     refreshPoisLatest.current();
@@ -506,9 +505,7 @@ export const MapView = memo(function MapView({
       }
     }
     // Les stations-service et de vélos des tuiles cèdent la place aux repères
-    // en direct, qui disent la même chose et davantage. Le nom des premières
-    // sert d'enseigne à la fiche (le flux officiel des prix n'en a pas).
-    fuelPoisRef.current = places.filter((p) => p.rawType === "fuel" && p.name).map(({ lon, lat, name }) => ({ lon, lat, name }));
+    // en direct, qui disent la même chose et davantage.
     const bikesReplaced = liveShowRef.current.bikes;
     const replaced = liveReplacesRef.current;
     if (bikesReplaced || replaced) {
@@ -1794,7 +1791,7 @@ export const MapView = memo(function MapView({
 
   // Modes en direct (`src/live/`). Après la création de la carte : les effets
   // tournent dans l'ordre de déclaration, et celui-ci a besoin d'elle.
-  const { shownRef: liveShownRef, itemsRef: liveItemsRef } = useLiveLayer(mapRef, liveShow, fuelPoisRef);
+  const { shownRef: liveShownRef, itemsRef: liveItemsRef } = useLiveLayer(mapRef, liveShow);
 
   // Calque « Trafic ». Le flux est lu à l'allumage, puis relu à l'intervalle de
   // son cache (`services/traffic.ts`) : trois minutes, la cadence à laquelle la

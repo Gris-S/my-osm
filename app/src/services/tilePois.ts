@@ -151,6 +151,20 @@ export function rememberPlaces(places: readonly Place[]): void {
   for (const place of places) remember(place.id, { place, rank: place.rank ?? 999 });
 }
 
+/**
+ * Les lieux d'un type déjà lus dans les tuiles, **quelles que soient les
+ * catégories cochées** : l'enseigne d'une station-service en direct vient de
+ * là. Elle était prise parmi les lieux **dessinés**, donc absente dès que la
+ * catégorie des stations (« Autres commerces & services ») n'était pas cochée.
+ * shortcut: rien n'est lu des tuiles quand aucune catégorie n'est cochée
+ * (guidage voiture) ; lire alors les seules stations si l'enseigne y manque.
+ */
+export function seenOfType(rawType: string): Place[] {
+  const found: Place[] = [];
+  for (const { place } of seen.values()) if (place.rawType === rawType) found.push(place);
+  return found;
+}
+
 interface CollectOptions {
   /** Catégories cochées dans le menu de filtres. */
   groups: readonly FilterGroupId[];
