@@ -4388,7 +4388,30 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
   la fiche de fin réécrit la même entrée. Ne pas revenir à un identifiant tiré
   à la fin — on aurait deux entrées par trajet.
 - **Les caches en mémoire sont bornés par `setCapped`** (`utils/capped.ts`) :
-  dix ne rendaient jamais rien. Un nouveau cache s'en sert.
+  dix ne rendaient jamais rien. Un nouveau cache s'en sert. **Elle ne parcourt
+  rien sous le plafond et évince par lot d'un dixième** (alpha.127) : la
+  première version ouvrait `cache.keys()` à chaque écriture, et sur une `Map`
+  dont on retire puis repose les entrées, l'itérateur saute d'abord toutes les
+  places vides — 750 ms de fil principal à chaque démarrage sur les lieux lus
+  dans les tuiles (profil du Pixel). Ne pas revenir à un parcours par écriture ;
+  `tests/capped.test.ts` chronomètre le cas.
+- **Un lieu des tuiles déjà lu n'est pas reconverti** (`collectTilePois`,
+  alpha.127) : la même tuile est relue à chaque déplacement et à chaque tuile
+  reçue. Il se reprend dans `seen` par son identifiant OSM et n'est reposé en
+  fin de file qu'à l'approche du plafond (`SEEN_TOUCH_FROM`). Conséquence
+  voulue : un lieu renommé dans les tuiles garde son ancien nom jusqu'au
+  prochain lancement.
+- **Le titre défilant de la carte de musique avance pixel par pixel**
+  (`steps(n)` posé par `Marquee`, alpha.127). Glissé en continu, il faisait
+  recomposer tout l'écran 70 à 80 fois par seconde pendant le guidage, carte
+  immobile : 0,91 cœur voiture à l'arrêt, 0,70 ainsi, 0,20 sans défilement
+  (`outils/parcours.sh arret-voiture`). **Dans la WebView, c'est le nombre
+  d'images composées qui coûte, quoi qu'elles montrent** : toute animation
+  permanente de l'interface pendant le guidage se paie à ce tarif. Une
+  minuterie à la place de l'animation CSS a été essayée : même coût.
+- **Les canevas qu'on ne fait que relire** (`getImageData` des pictogrammes,
+  panneaux et épingles) sont créés avec `READ_BACK` (`utils/markerImage.ts`,
+  `willReadFrequently`). Effet non mesuré isolément.
 - **Un greffon Android se demande par `nativePlugin(nom)`** (`services/native.ts`),
   une adresse OSM par `addressFromTags`, une distance d'édition par celle de
   `search/textMatch.ts` (une inversion de deux lettres y vaut une faute).
