@@ -2295,10 +2295,12 @@ l'inclinaison brouille les repères. Carte déjà au nord, elle s'efface un peu
 - **La colonne entière s'efface pendant un itinéraire**, comme le faisait déjà
   la météo seule : sur un téléphone, le panneau d'itinéraire s'étend jusqu'au
   bord droit et son bouton de fermeture se trouve exactement là.
-- **Le cap est tenu par `App`, pas par `MapView`** : c'est la boussole qui le
-  montre. Il remonte par `onBearingChange`, **arrondi au degré** et seulement
-  quand il change — chaque valeur distincte coûte un rendu de l'application
-  pendant tout le geste de rotation.
+- **Le cap ne passe ni par `App` ni par une prop** : `MapView` l'écrit,
+  **arrondi au degré**, dans un petit magasin (`components/map/bearing.ts`) que
+  la boussole lit seule (`useSyncExternalStore`). Tenu par l'état de `App`
+  (jusqu'au 2 décembre 2026), chaque degré redessinait toute l'application —
+  quatre-vingt-dix fois par virage en navigation, où la caméra suit le cap,
+  boussole absente de l'écran comprise.
 - **La remise au nord suit le patron de `flyTo`** : `northRequest` est une
   valeur dont chaque changement déclenche l'effet, et non un appel impératif —
   la carte est créée une fois, les props pilotent des effets.
@@ -3932,7 +3934,7 @@ dès qu'on l'ouvre, et **reconnus dès la première lettre** — « t », « tr 
 « tra » trouvent Travail. Les mots reconnus dépassent le libellé affiché
 (`ROLE_WORDS` : « domicile », « chez moi », « boulot », « bureau », et leurs
 équivalents anglais), et la comparaison ignore accents et casse
-(`normalizeBrand`). **La barre n'affiche que le nom**, pas l'adresse (demande
+(`normalizeText`). **La barre n'affiche que le nom**, pas l'adresse (demande
 explicite). Un appui **lance l'itinéraire** depuis la position
 (`handleRouteTo`), comme les applications de navigation. Un rôle non défini
 apparaît grisé : l'appui arme la barre, et le lieu suivant qu'on choisit
@@ -4293,6 +4295,57 @@ au-dessus et garde ses appuis.
 - La photo de rue et les transports ne se sondent pas par le câble : leurs
   débords sont calculés sur l'écart entre leurs boutons (8 et 4 px), sans avoir
   été mesurés.
+
+### Audit du 2 décembre 2026 — ce qu'il a fixé, à ne pas défaire
+
+Tout le code a été relu (outils : knip, jscpd, madge, fallow, react-doctor,
+puis lecture dossier par dossier). Une soixantaine de défauts corrigés, chacun
+avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
+
+- **Un nom se compare avec `normalizeText`** (`search/textMatch.ts`), jamais
+  avec une copie locale. Il y en avait huit, qui ne gardaient que `a-z0-9` :
+  un nom grec, cyrillique ou japonais devenait la chaîne vide, et deux
+  stations « vides » passaient pour la même. **Exception voulue** : l'index de
+  recherche hors ligne (`services/offline/searchWords.ts`) garde son découpage
+  `a-z0-9`, parce que les zones déjà téléchargées sont rangées ainsi — le
+  changer demande de les réindexer.
+- **Une panne n'est jamais mise en cache comme une absence.** Overpass qui
+  répond 200 avec `remark: "runtime error"` lève (`checked`), tout comme
+  Wikidata en `maxlag`, un flux trafic illisible ou la recherche de la zone
+  jumelle d'une gare : gardés, ils cachaient les commerces sept jours, l'article
+  trente jours, le RER de Gare du Nord pour de bon.
+- **Hors ligne.** Une mise à jour repart d'un poids nul et porte le drapeau
+  `refreshing` : interrompue, elle se reprend en mise à jour (sinon ses vieilles
+  tuiles étaient sautées et la zone finissait « à jour »). `cancel("system")`
+  écrit qui met en pause **avec** la pause — écrit à part, il était recouvert et
+  la reprise au retour du wifi ne partait jamais. Les écritures groupées
+  écoutent `onabort` (`settled`) : un quota plein avorte la transaction sans
+  `error`, et la promesse ne se réglait pas. `searchEntries` lit l'index par le
+  mot le plus long, pas par le premier (« rue »).
+- **Transports.** Un essai de reprise annulé rend la main (`release`) ; sans
+  cela la source restait écartée jusqu'au redémarrage.
+- **Carte.** Les crédits se relisent sur `sourcedata` de type `metadata` et sur
+  `style.load`, **pas** sur `styledata` : la lecture copie tout le style, et
+  `styledata` part à chaque image ajoutée. Les images de lignes ne sont posées
+  que pour les lieux dessinés (`refreshPois`, seul à écrire la source des POI).
+  Les commerces hors tuiles ne se demandent à Overpass que si l'une de leurs
+  catégories est cochée (`TILE_GAP_GROUPS`) — jamais en voiture ni avec les
+  seuls transports. Le tracé d'une ligne se repose à chaque `style.load`.
+  Le rappel de fin de bascule 3D vérifie que la 3D est toujours éteinte.
+- **Calque en direct.** Seul le dernier relevé demandé s'affiche ; le minuteur
+  de `moveend` n'est pas repoussé (le glissement d'une navigation l'empêchait de
+  sonner) ; `setData` n'est pas rappelé pour des données identiques ; les
+  stations voisines sont lues par la fiche carburant, pas par `App`.
+- **Navigation.** `geo.pointAtMeters`, `progress.stepAt` et `progress.bearingAt`
+  (portée du lissage en paramètre) sont les seules versions : ne pas en
+  réécrire dans un mode. Les radars sont cherchés dans **toutes** les cellules
+  que traverse un segment (une ligne droite d'autoroute cachait le sien).
+  `targetsRef` et `coveredRef` ne changent qu'au **succès** d'un recalcul.
+- **Android.** L'alarme de descente n'est pas recalée avant l'heure de départ
+  (`retimed`) : sur le quai, elle avançait d'autant qu'il restait à attendre.
+- **Mesuré, et laissé** : différer les panneaux (navigation, fiche, itinéraire)
+  ne retirerait qu'environ 3 % du JavaScript de démarrage (2 Mo, dont MapLibre
+  1,1 Mo) ; ce n'est pas là qu'est le temps de lancement.
 
 ## Contraintes techniques
 
