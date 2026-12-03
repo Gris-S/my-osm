@@ -2819,7 +2819,8 @@ const SCENARIOS = [
       if (!(await roulerSurLeTrace())) return arreterGuidage();
       // Dedans dès que le point a quitté le bas : hors d'un bouchon il n'en bouge pas.
       let entre = avant.point > 0.02 ? avant : null;
-      for (let k = 0; k < 150 && !entre; k++) {
+      // Quatre minutes : à cinq kilomètres du départ, le bouchon n'était pas atteint en deux et demie.
+      for (let k = 0; k < 240 && !entre; k++) {
         await dodo(1000);
         const vue = await lire();
         if (!vue) break;
