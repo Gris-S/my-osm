@@ -2264,14 +2264,20 @@
    glissement avance pixel par pixel (`steps`, posé par le composant). */
 .marquee.is-scrolling {
   text-overflow: clip;
+  /* Il s'efface au bord au lieu d'y être tranché : c'est ainsi qu'il reste,
+     une fois au repos. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 }
 
 .marquee-inner {
   display: inline-block;
+  /* La fin du titre s'arrête avant le fondu. */
+  padding-right: 18px;
 }
 
+/* Deux allers-retours (quatre passages), puis plus rien ne bouge. */
 .marquee.is-scrolling .marquee-inner {
-  animation: marquee-slide var(--marquee-time, 6s) ease-in-out infinite alternate;
+  animation: marquee-slide var(--marquee-time, 6s) ease-in-out 4 alternate;
 }
 
 @keyframes marquee-slide {

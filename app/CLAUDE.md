@@ -1707,7 +1707,8 @@ Onze demandes après des trajets en voiture et en transports ; les scénarios
   lux au lieu de 5 / 15, 0,7 s vers le sombre. Un tunnel est éclairé, et la
   lecture ne tombait pas sous 5 lux. **Non mesuré en tunnel** : chaque bascule
   en voiture est notée au journal (`theme.auto`, avec les lux) pour ajuster.
-- **Le titre de la chanson défile** s'il ne tient pas (`Marquee`, `MusicCard`).
+- **Le titre de la chanson défile** s'il ne tient pas (`Marquee`, `MusicCard`)
+  — deux allers-retours par morceau depuis l'alpha.130, voir « Seconde vague ».
 
 **En transports**
 
@@ -4451,6 +4452,11 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
   d'images composées qui coûte, quoi qu'elles montrent** : toute animation
   permanente de l'interface pendant le guidage se paie à ce tarif. Une
   minuterie à la place de l'animation CSS a été essayée : même coût.
+  **Depuis l'alpha.130 il fait deux allers-retours par morceau, puis se
+  repose** (accord de l'utilisateur, 3 décembre 2026, qui revient sur sa
+  demande du 13 octobre) : `animation-iteration-count: 4`, et une `key` sur
+  le texte pour repartir au morceau suivant. Au repos il s'efface au bord
+  (`mask-image`) au lieu d'y être tranché. Scénario `titre-musique`.
 - **Les canevas qu'on ne fait que relire** (`getImageData` des pictogrammes,
   panneaux et épingles) sont créés avec `READ_BACK` (`utils/markerImage.ts`,
   `willReadFrequently`). Effet non mesuré isolément.

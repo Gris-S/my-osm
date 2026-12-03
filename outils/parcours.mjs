@@ -3159,6 +3159,50 @@ const SCENARIOS = [
   },
 
   {
+    id: "titre-musique",
+    titre: "Un titre trop long défile deux fois par morceau, puis se repose",
+    // Accord du 3 décembre 2026 : sans fin, le défilement coûtait un demi-cœur
+    // tout le trajet. Aucun lecteur n'est touché : on fait dire au greffon
+    // qu'un morceau joue, comme `musique-boutons`.
+    async executer() {
+      await scene();
+      await js(`(()=>{const cap=window.Capacitor;if(!cap||cap.__espion)return !!cap;cap.__espion=true;window.__appels=[];window.__ecoute=null;
+        const vers=cap.toNative.bind(cap);
+        cap.toNative=(plugin,methode,options,rappel)=>{const id=vers(plugin,methode,options,rappel);
+          if(plugin==='NowPlaying'&&methode==='addListener')window.__ecoute=id;return id};return true})()`);
+      const depart = await partirEnVoiture(EVRY, CORBEIL);
+      if (!depart) return;
+      if (!verifier("le guidage écoute le greffon de musique", await attendreQue("!!window.__ecoute", 10_000))) return arreterGuidage();
+      const morceau = (titre) =>
+        js(`(()=>{window.Capacitor.fromNative({callbackId:window.__ecoute,pluginId:'NowPlaying',methodName:'addListener',
+          save:true,success:true,data:{permission:true,track:{title:${JSON.stringify(titre)},artist:'Gazebo',album:'',app:'Qobuz',
+          package:'com.qobuz.music',playing:true}}});return true})()`);
+      // Ce que fait le titre, lu sur l'élément : combien de passages prévus, s'il bouge, où il est.
+      const lire = () =>
+        js(`(()=>{const e=document.querySelector('.music-title .marquee-inner');if(!e)return null;const cs=getComputedStyle(e);
+          return {texte:e.textContent,defile:e.parentElement.classList.contains('is-scrolling'),passages:cs.animationIterationCount,
+            enCours:e.getAnimations().filter(a=>a.playState==='running').length,decale:Math.round(new DOMMatrix(cs.transform).m41)}})()`);
+      const enCours = "document.querySelector('.music-title .marquee-inner')?.getAnimations().some(a=>a.playState==='running')";
+
+      await morceau("I Like Chopin (Extended Mix)");
+      if (!verifier("un titre trop long défile", await attendreQue(`document.querySelector('.music-title.is-scrolling .marquee-inner')?.textContent==='I Like Chopin (Extended Mix)' && ${enCours}`, 8000), JSON.stringify(await lire()))) return arreterGuidage();
+      const depuis = Date.now();
+      const parti = await lire();
+      verifier("deux allers-retours sont prévus, pas une boucle sans fin", parti.passages === "4", JSON.stringify(parti));
+      capture("37-titre-musique");
+      const fini = await attendreQue(`!(${enCours})`, 90_000);
+      const repos = await lire();
+      verifier("puis il se repose, revenu à son début", fini && repos.enCours === 0 && repos.decale === 0, `${((Date.now() - depuis) / 1000).toFixed(0)} s — ${JSON.stringify(repos)}`);
+      await dodo(3000);
+      verifier("et ne repart pas tout seul", (await lire()).enCours === 0, JSON.stringify(await lire()));
+
+      await morceau("Masterpiece (Original 12 Inch Version)");
+      verifier("le morceau suivant le fait repartir", await attendreQue(`document.querySelector('.music-title .marquee-inner')?.textContent?.startsWith('Masterpiece') && ${enCours}`, 8000), JSON.stringify(await lire()));
+      await arreterGuidage();
+    },
+  },
+
+  {
     id: "chauffe",
     titre: "Ce que coûte la navigation voiture, et ce que rapportent moins d'images et moins de pixels",
     /**

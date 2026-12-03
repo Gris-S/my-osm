@@ -101,6 +101,11 @@ const MARQUEE_SPEED = 28;
  * fin : le début du titre — ce qu'on reconnaît — reste à l'écran le plus
  * longtemps. Un texte qui tient ne bouge pas, et rien ne bouge non plus si
  * l'appareil demande moins d'animations (voir la feuille de style).
+ *
+ * **Deux allers-retours par morceau, puis il se repose** (accord de
+ * l'utilisateur, 3 décembre 2026) : sans fin, il coûtait un demi-cœur de
+ * processeur tout le trajet, voiture arrêtée comprise (0,70 contre 0,20).
+ * La clé sur le texte le fait repartir au morceau suivant.
  */
 function Marquee({ text, className }: { text: string; className: string }) {
   const outer = useRef<HTMLSpanElement>(null);
@@ -122,6 +127,7 @@ function Marquee({ text, className }: { text: string; className: string }) {
   return (
     <span ref={outer} className={`${className} marquee ${overflow ? "is-scrolling" : ""}`} title={text}>
       <span
+        key={text}
         ref={inner}
         className="marquee-inner"
         style={
