@@ -16,7 +16,7 @@ import { INCIDENT_LABEL, keepJamStart, trafficOverlay, trafficSegments, trafficS
 import { note } from "../journal";
 import { setDrivingBrightness } from "../../services/ambientLight";
 import { setNavRendering } from "../../components/map/navGlide";
-import { fetchCorridorIncidents } from "./incidents";
+import { fetchCorridorIncidents, fetchOfficialIncidents, withoutKnown } from "./incidents";
 import { carManeuverAction, carManeuverRoad } from "./carManeuver";
 import { locateOnPath } from "../progress";
 import { NO_VOICE_MEMORY, inSpokenLanguage, maneuverSentence, nextAnnouncement, speak, spokenDistance, stopSpeaking } from "../voice";
@@ -263,8 +263,12 @@ export function useCarNavigation(): CarNavSession {
   const [corridor, setCorridor] = useState<{ route: CarRoute; incidents: TrafficIncident[] } | null>(null);
   const corridorIncidents = route && corridor?.route === route ? corridor.incidents : NO_INCIDENTS;
   // Tout ce que la carte montre : le trafic de l'itinéraire, et ces incidents-là.
+  // Ce que l'itinéraire signale déjà au même endroit n'est pas repris.
   const mapTraffic = useMemo(
-    () => (liveTraffic && corridorIncidents.length ? { ...liveTraffic, incidents: [...liveTraffic.incidents, ...corridorIncidents] } : liveTraffic),
+    () =>
+      liveTraffic && corridorIncidents.length
+        ? { ...liveTraffic, incidents: [...liveTraffic.incidents, ...withoutKnown(liveTraffic.incidents, corridorIncidents)] }
+        : liveTraffic,
     [liveTraffic, corridorIncidents],
   );
   // Les mêmes, avec leur avancement sur le tracé : c'est ce que la voix annonce.
@@ -674,15 +678,21 @@ export function useCarNavigation(): CarNavSession {
 
   // Les incidents du couloir devant : au départ, à chaque nouveau tracé, puis à
   // la cadence de la réévaluation. Un échec est silencieux — la carte garde ce
-  // qu'elle avait.
+  // qu'elle avait. Deux sources : TomTom quand il y a une clé, et les
+  // événements officiels de Bison Futé, dont l'absence ne retire rien.
   useEffect(() => {
-    if (!active || status !== "running" || !route || !hasLiveEngine()) return;
+    if (!active || status !== "running" || !route) return;
     const controller = new AbortController();
     const refresh = () => {
-      fetchCorridorIncidents(route, progressRef.current?.traveledMeters ?? 0, controller.signal)
-        .then((incidents) => {
+      const from = progressRef.current?.traveledMeters ?? 0;
+      Promise.all([
+        hasLiveEngine() ? fetchCorridorIncidents(route, from, controller.signal) : [],
+        fetchOfficialIncidents(route, from).catch((): TrafficIncident[] => []),
+      ])
+        .then(([tomtom, official]) => {
           if (controller.signal.aborted) return;
-          note("car.incidents", { trouves: incidents.length });
+          const incidents = [...tomtom, ...withoutKnown(tomtom, official)];
+          note("car.incidents", { trouves: tomtom.length, officiels: official.length });
           setCorridor({ route, incidents });
         })
         .catch((e: unknown) => {

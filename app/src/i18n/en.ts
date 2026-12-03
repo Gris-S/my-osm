@@ -638,9 +638,12 @@ export const en: Dict = {
   "layers.trafficTitle": "Jams, accidents and roadworks on the national road network",
   "traffic.jam": "Traffic jam",
   "traffic.accident": "Accident",
+  "traffic.obstacle": "Obstruction",
   "traffic.roadworks": "Roadworks",
   "traffic.closure": "Altered traffic",
   "traffic.other": "Event",
+  "traffic.since": "Started: {when}",
+  "traffic.until": "Expected end: {when}",
   "traffic.attribution": "Traffic: Bison Futé / DIR",
   "traffic.flowAttribution": "Flow: TomTom",
 

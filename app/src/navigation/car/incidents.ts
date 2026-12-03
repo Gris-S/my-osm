@@ -2,7 +2,9 @@ import { CONFIG } from "../../config";
 import type { LonLat } from "../../types";
 import { rescuedFetch } from "../../services/native";
 import { navText } from "../strings";
-import { locateOnPath } from "../progress";
+import { getTrafficEvents, type TrafficEvent, type TrafficKind } from "../../services/traffic";
+import { distance } from "../geo";
+import { locateOnPath, type Path } from "../progress";
 import type { CarRoute } from "./carRoute";
 import { INCIDENT_LABEL, type IncidentKind, type TrafficIncident } from "./carTraffic";
 
@@ -119,4 +121,99 @@ export async function fetchCorridorIncidents(route: CarRoute, fromMeters: number
   const res = await rescuedFetch(`${CONFIG.TOMTOM_INCIDENTS_URL}?${query}`, { signal });
   if (!res.ok) throw new Error(`Incidents TomTom : ${res.status}`);
   return readIncidents(await res.json(), route, fromMeters);
+}
+
+// ---------------------------------------------------------------------------
+// Les événements **officiels** (Bison Futé, `services/traffic.ts`) qui se
+// trouvent sur le parcours : dits avant de partir dans le panneau
+// d'itinéraire, puis repérés et annoncés en route avec les autres (demande du
+// 3 décembre 2026). Le flux est national et ne dit rien de l'endroit où l'on
+// est : il n'y a pas de couloir à envoyer.
+// ---------------------------------------------------------------------------
+
+/** Une alerte ne vaut que pour ce qui est récent, sauf gravité forte : le flux porte des arrêtés ouverts depuis 2023. */
+const OFFICIAL_RECENT_MS = 24 * 3600 * 1000;
+
+/** En route, un relevé d'un quart d'heure suffit (trois mégaoctets à relire sinon toutes les trois minutes). */
+const OFFICIAL_MAX_AGE_MS = 15 * 60 * 1000;
+
+/** Deux sources qui signalent la même chose à moins de cela n'en font qu'une, en mètres. */
+const SAME_INCIDENT_METERS = 500;
+
+/**
+ * Ce qu'un événement officiel devient sur la carte de navigation. Un bouchon
+ * n'y figure pas : le trafic de l'itinéraire le colore déjà. « Circulation
+ * modifiée » n'est pas une route fermée : elle se dit « incident ».
+ */
+const OFFICIAL_KIND: Partial<Record<TrafficKind, IncidentKind>> = {
+  accident: "accident",
+  obstacle: "incident",
+  roadworks: "roadworks",
+  closure: "incident",
+};
+
+/** Un événement officiel sur le parcours, et où : en mètres depuis le départ du tracé. */
+export interface RouteEvent {
+  event: TrafficEvent;
+  atMeters: number;
+}
+
+/** Un tracé mesurable à partir de ses seuls points (l'itinéraire du panneau, sans clé TomTom). */
+export function pathThrough(points: LonLat[]): Path {
+  const measures = [0];
+  for (let i = 1; i < points.length; i++) measures.push(measures[i - 1] + distance(points[i - 1], points[i]));
+  return { points, measures };
+}
+
+/**
+ * Les événements officiels **sur** le tracé, devant, du plus proche au plus
+ * lointain : fonction pure, testée.
+ *
+ * shortcut: seul le **début** de l'événement est cherché sur le tracé ; un
+ * chantier commencé avant l'endroit où l'on rejoint la route n'est pas vu —
+ * à reprendre si le flux donne un jour la géométrie entière.
+ */
+export function eventsOnRoute(events: TrafficEvent[], path: Path, fromMeters: number, now: number): RouteEvent[] {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const { lon, lat } of path.points) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  const margin = 0.001;
+  const found: RouteEvent[] = [];
+  for (const event of events) {
+    if (!OFFICIAL_KIND[event.kind]) continue;
+    if (event.severity !== "high" && (event.since === null || now - event.since > OFFICIAL_RECENT_MS)) continue;
+    // Le flux couvre le pays : presque tout est écarté ici, sans rien projeter.
+    if (event.lon < west - margin || event.lon > east + margin || event.lat < south - margin || event.lat > north + margin) continue;
+    const match = locateOnPath(path, event);
+    if (match.offset > ON_ROUTE_METERS || match.measure < fromMeters) continue;
+    // L'autre chaussée d'une autoroute est à moins de quarante mètres : un
+    // tronçon qui **remonte** le parcours est celui d'en face.
+    if (event.end) {
+      const end = locateOnPath(path, event.end);
+      if (end.offset <= ON_ROUTE_METERS && end.measure < match.measure) continue;
+    }
+    found.push({ event, atMeters: match.measure });
+  }
+  return found.sort((a, b) => a.atMeters - b.atMeters);
+}
+
+/** Les mêmes, sous la forme que la carte et la voix de la navigation connaissent. Lève si le flux ne répond pas. */
+export async function fetchOfficialIncidents(route: Path, fromMeters: number): Promise<TrafficIncident[]> {
+  const events = await getTrafficEvents(OFFICIAL_MAX_AGE_MS);
+  return eventsOnRoute(events, route, fromMeters, Date.now()).map(({ event }) => {
+    const kind = OFFICIAL_KIND[event.kind] ?? "incident";
+    return { lon: event.lon, lat: event.lat, kind, label: navText(INCIDENT_LABEL[kind]) };
+  });
+}
+
+/** `extra` sans ce que `known` signale déjà — même nature, à moins de cinq cents mètres. */
+export function withoutKnown(known: TrafficIncident[], extra: TrafficIncident[]): TrafficIncident[] {
+  return extra.filter((incident) => !known.some((seen) => seen.kind === incident.kind && distance(seen, incident) < SAME_INCIDENT_METERS));
 }

@@ -491,6 +491,30 @@
   color: var(--text-secondary);
 }
 
+/* Les événements officiels sur le trajet : sous la durée, sur toute la
+   largeur, à la couleur de l'alerte. */
+.itinerary-events {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.itinerary-events li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.itinerary-events svg {
+  flex: none;
+  margin-top: 2px;
+  color: #ff9500;
+}
+
 .itinerary-mode {
   width: 42px;
   height: 42px;

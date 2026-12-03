@@ -592,7 +592,7 @@ function egrener(brut) {
  *
  * Rend `{ trajet, points }`, ou `null` si une étape a manqué (déjà rapportée).
  */
-async function partirEnVoiture(DEPART, ARRIVEE, intervalle = 700, { prolonger = 0 } = {}) {
+async function partirEnVoiture(DEPART, ARRIVEE, intervalle = 700, { prolonger = 0, avantDepart = null } = {}) {
   const url =
     `https://routing.openstreetmap.de/routed-car/route/v1/driving/` +
     `${DEPART.join(",")};${ARRIVEE.join(",")}?steps=true&overview=full&geometries=geojson`;
@@ -642,6 +642,8 @@ async function partirEnVoiture(DEPART, ARRIVEE, intervalle = 700, { prolonger = 
   if (!verifier("le panneau d'itinéraire s'ouvre", await attendre(".itinerary-panel"))) return null;
   await js("(()=>{const m=document.querySelectorAll('.itinerary-mode');if(m[0])m[0].click();return true})()");
   if (!verifier("un itinéraire voiture est calculé", await attendre(".itinerary-result", 30_000))) return null;
+  // Ce que le panneau dit avant de partir se regarde ici ; `false` renonce au départ.
+  if (avantDepart && (await avantDepart()) === false) return null;
   await cliquer(".nav-start");
   if (!verifier("l'écran de choix paraît", await attendre(".car-choice-bar", 40_000))) return null;
   if (!(await attendre(".route-choice-bubble", 40_000))) {
@@ -651,6 +653,19 @@ async function partirEnVoiture(DEPART, ARRIVEE, intervalle = 700, { prolonger = 
   await cliquer(".route-choice-bubble");
   if (!verifier("toucher la bulle lance le guidage", await attendre(".car-banner", 25_000))) return null;
   return { trajet, points, arrivee };
+}
+
+/**
+ * Fait rouler le conducteur simulé **sur le tracé que l'application suit**, et
+ * non sur celui de la référence : aux heures de bouchon TomTom contourne, le
+ * conducteur quittait la route au premier carrefour et chaque recalcul
+ * repartait de zéro (premier essai de `jauge-avancement` : quatre recalculs).
+ */
+async function roulerSurLeTrace() {
+  const suivi = await js(`window.__myosm.map.getSource('route-source').getData().then(d=>d.features.flatMap(f=>f.geometry.coordinates))`);
+  if (!verifier("le tracé suivi se lit sur la carte", Array.isArray(suivi) && suivi.length > 10, `${suivi?.length} point(s)`)) return false;
+  await js(`(()=>{window.__parcoursSuivre(${JSON.stringify(egrener(suivi))});window.__parcoursRouler();return true})()`);
+  return true;
 }
 
 const arreterGuidage = async () => {
@@ -2801,13 +2816,7 @@ const SCENARIOS = [
       }
       capture("45-jauge-avant");
 
-      // **On roule sur le tracé de l'application, pas sur celui de la référence** :
-      // aux heures de bouchon TomTom les contourne, le conducteur quittait la
-      // route au premier carrefour, et chaque recalcul remettait le bouchon
-      // « devant » (premier essai : quatre recalculs, jamais dedans).
-      const suivi = await js(`window.__myosm.map.getSource('route-source').getData().then(d=>d.features.flatMap(f=>f.geometry.coordinates))`);
-      if (!verifier("le tracé suivi se lit sur la carte", Array.isArray(suivi) && suivi.length > 10, `${suivi?.length} point(s)`)) return arreterGuidage();
-      await js(`(()=>{window.__parcoursSuivre(${JSON.stringify(egrener(suivi))});window.__parcoursRouler();return true})()`);
+      if (!(await roulerSurLeTrace())) return arreterGuidage();
       // Dedans dès que le point a quitté le bas : hors d'un bouchon il n'en bouge pas.
       let entre = avant.point > 0.02 ? avant : null;
       for (let k = 0; k < 150 && !entre; k++) {
@@ -3386,7 +3395,120 @@ const SCENARIOS = [
       verifier("la bulle dit sa nature", !!bulle && bulle.trim().length > 3, (bulle ?? "pas de bulle").replace(/\s+/g, " ").slice(0, 160));
       const fiche = await texte(".sheet");
       verifier("aucune fiche ne s'ouvre à la place", fiche === null, (fiche ?? "").slice(0, 80));
+      // 3 décembre 2026 : depuis quand, et rien qui ne soit pas en cours — le
+      // flux portait ce jour-là 22 chantiers à venir, 48 événements finis et 6 suspendus.
+      const quand = await js("[...document.querySelectorAll('.traffic-popup p')].pop()?.textContent ?? ''");
+      verifier("la bulle dit depuis quand", /\d/.test(quand), quand);
+      const periodes = await js(`${donnees}.then((f)=>{const n=Date.now();return {tous:f.length,
+        aVenir:f.filter((x)=>typeof x.properties.since==='number'&&x.properties.since>n).length,
+        finis:f.filter((x)=>typeof x.properties.until==='number'&&x.properties.until<n).length,
+        dates:f.filter((x)=>typeof x.properties.since==='number').length}})`);
+      verifier("aucun incident à venir ni fini n'est dessiné", periodes.aVenir === 0 && periodes.finis === 0 && periodes.dates > 0, JSON.stringify(periodes));
       capture("45-incident-trafic");
+
+      // Le tronçon coloré se touche aussi : son milieu, loin de sa pastille et seul sous le doigt.
+      await js("(()=>{document.querySelector('.traffic-popup')?.remove();return true})()");
+      const troncon = await js(`(async()=>{const m=window.__myosm.map;const fond='openmaptiles';
+        const lignes=(await m.getSource('traffic-event-source').getData()).features.filter((f)=>f.geometry.type==='LineString');
+        for(const f of lignes.slice(0,40)){const [a,b]=f.geometry.coordinates;const milieu=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+          m.jumpTo({center:milieu,zoom:14,bearing:0,pitch:0});await new Promise((r)=>setTimeout(r,2500));
+          const p=m.project(milieu),d=m.project(a);
+          if(Math.hypot(p.x-d.x,p.y-d.y)<80)continue;
+          const autour=m.queryRenderedFeatures([[p.x-30,p.y-30],[p.x+30,p.y+30]]).filter((x)=>x.source!==fond);
+          if(autour.length&&autour.every((x)=>x.source==='traffic-event-source'&&x.geometry.type!=='Point'))return {x:p.x,y:p.y,nature:String(f.properties.kind)};
+        }
+        return null})()`);
+      if (!troncon) return verifier("aucun tronçon isolé dans le flux à cette heure : toucher non éprouvé", true, "");
+      if (!verifier("MY OSM est au premier plan", auPremierPlan() === PAQUET, auPremierPlan())) return;
+      adb("shell", "input", "tap", String(Math.round(troncon.x * densite)), String(Math.round(troncon.y * densite)));
+      const bulleTroncon = (await attendre(".traffic-popup", 6000)) ? await texte(".traffic-popup") : null;
+      verifier("toucher le tronçon coloré ouvre la même bulle", !!bulleTroncon && bulleTroncon.trim().length > 3, (bulleTroncon ?? "pas de bulle").replace(/\s+/g, " ").slice(0, 160));
+      verifier("aucune fiche ne s'ouvre à la place", (await texte(".sheet")) === null);
+      capture("45-incident-troncon");
+    },
+  },
+  {
+    id: "incident-trajet",
+    titre: "Un incident officiel sur le trajet se dit avant de partir, puis se repère et s'annonce en route",
+    /**
+     * Demande du 3 décembre 2026. On vise un événement **réel** du flux Bison
+     * Futé, récent, dont la source donne les deux bouts : l'itinéraire part un
+     * kilomètre et demi en amont de son début et finit à son autre bout. Le
+     * moteur peut prendre l'autre chaussée ou une route voisine — on essaie
+     * alors l'événement suivant.
+     */
+    async executer() {
+      await scene();
+      await js("(()=>{localStorage.setItem('osm-local:traffic','1');return true})()");
+      await recharger();
+      await connecter();
+      await dodo(10_000);
+      const lignes = `(async()=>{const s=window.__myosm?.map?.getSource('traffic-event-source');
+        return s?(await s.getData()).features.filter((f)=>f.geometry.type==='LineString'):[]})()`;
+      if (!verifier("le flux d'incidents est chargé", await attendreQue(`${lignes}.then((f)=>f.length>0)`, 45_000))) return;
+      const candidats = await js(`${lignes}.then((f)=>{const n=Date.now();
+        return f.filter((x)=>['accident','obstacle','roadworks','closure'].includes(x.properties.kind)&&typeof x.properties.since==='number'&&n-x.properties.since<24*3600e3)
+          .map((x)=>({de:x.geometry.coordinates[0],a:x.geometry.coordinates[1],route:String(x.properties.road||''),nature:String(x.properties.kind)}))})`);
+      const retenus = candidats
+        .map((c) => ({ ...c, m: Math.round(metresEntre(c.de, c.a)) }))
+        .filter((c) => c.m >= 1500 && c.m <= 12_000 && c.route)
+        .slice(0, 4);
+      if (!retenus.length) return verifier("aucun événement récent à deux bouts dans le flux : alerte non éprouvée", true, `${candidats.length} récent(s)`);
+
+      // Ce que la voix dit, noté au passage du pont natif ; elle est mise sur « alertes ».
+      const espionnerVoix = () =>
+        js(`(()=>{const cap=window.Capacitor;if(!cap)return false;if(!cap.__voix){cap.__voix=true;window.__dits=[];const vers=cap.toNative.bind(cap);
+          cap.toNative=(plugin,methode,options,rappel)=>{if(plugin==='Speech'&&methode==='speak')window.__dits.push(String(options&&options.text));return vers(plugin,methode,options,rappel)}}
+          window.__dits.length=0;return true})()`);
+
+      for (const cible of retenus) {
+        const amont = [cible.de[0] - ((cible.a[0] - cible.de[0]) * 1500) / cible.m, cible.de[1] - ((cible.a[1] - cible.de[1]) * 1500) / cible.m];
+        let lignesPanneau = [];
+        const depuis = Date.now();
+        const depart = await partirEnVoiture(amont, cible.a, 400, {
+          avantDepart: async () => {
+            await attendre(".itinerary-events li", 15_000);
+            lignesPanneau = (await js("[...document.querySelectorAll('.itinerary-events li')].map((l)=>l.textContent.trim())")) ?? [];
+            capture("46-incident-trajet-panneau");
+            return lignesPanneau.some((l) => l.includes(cible.route));
+          },
+        });
+        if (!depart) {
+          console.log(`   · ${cible.nature} ${cible.route} (${cible.m} m) : pas sur l'itinéraire calculé — ${JSON.stringify(lignesPanneau)}`);
+          await js("(()=>{const b=document.querySelector('.itinerary-close');if(b)b.click();return true})()");
+          await dodo(800);
+          continue;
+        }
+        verifier("avant de partir, le panneau dit l'événement, sa route et son début", lignesPanneau.some((l) => l.includes(cible.route) && /\d/.test(l.split(cible.route)[1] ?? "")), JSON.stringify(lignesPanneau));
+
+        // En route : relevé avec les incidents du couloir, et posé sur la carte.
+        let releve = null;
+        for (let k = 0; k < 20 && !releve; k++) {
+          releve = (await journalDepuis(depuis)).filter((e) => e.k === "car.incidents").pop() ?? null;
+          if (!releve) await dodo(1000);
+        }
+        const officiels = releve ? (releve.officiels ?? releve.d?.officiels ?? 0) : 0;
+        verifier("en route, l'événement officiel est relevé sur le parcours", officiels >= 1, JSON.stringify(releve));
+        verifier("il a son repère sur la carte", (await js("document.querySelectorAll('.traffic-incident').length")) >= 1, `${await js("document.querySelectorAll('.traffic-incident').length")} repère(s)`);
+
+        // La voix : sur « alertes », elle l'annonce à l'approche.
+        const voix = await js("(()=>{const b=document.querySelector('.car-voice');return b?{coupe:b.disabled,etat:b.getAttribute('aria-label')}:null})()");
+        if (voix && !voix.coupe && (await espionnerVoix())) {
+          for (let k = 0; k < 3 && !/alert/i.test((await js("document.querySelector('.car-voice')?.getAttribute('aria-label') ?? ''")) ?? ""); k++) {
+            await cliquer(".car-voice");
+            await dodo(600);
+          }
+          if (!(await roulerSurLeTrace())) return arreterGuidage();
+          const MOTS = /accident|incident|travaux|roadworks|obras|lavori|baustelle|unfall|segnalazione|gefahrenstelle/i;
+          const dit = await attendreQue(`window.__dits.some((t)=>${MOTS}.test(t))`, 60_000);
+          verifier("à l'approche, la voix l'annonce", dit, JSON.stringify(await js("window.__dits")));
+        } else {
+          verifier("pas de synthèse vocale sur ce téléphone : annonce non éprouvée", true, JSON.stringify(voix));
+        }
+        capture("46-incident-trajet-route");
+        return arreterGuidage();
+      }
+      verifier("un des événements visés est sur l'itinéraire calculé", false, retenus.map((c) => `${c.nature} ${c.route} ${c.m} m`).join(", "));
     },
   },
   {

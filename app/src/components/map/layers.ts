@@ -13,11 +13,11 @@ import type { Theme } from "../../hooks/useTheme";
 import { FILTER_GROUPS, getFilterGroup, GROUP_COLOR_FALLBACK, hasTypeIcon, TYPE_ICONS, type IconNode } from "../../filters";
 import { buildLineMarkerImage, buildMarkerImage } from "../../utils/markerImage";
 import { POI_SOURCE_LAYER, VECTOR_SOURCE_ID } from "../../services/tilePois";
-import type { TrafficEvent } from "../../services/traffic";
+import { trafficWhen, type TrafficEvent } from "../../services/traffic";
 import type { StopLines } from "../../services/idfmNetwork";
 import type { Place, RouteResult } from "../../types";
 import type { NavChoice, CarTraffic } from "../../navigation";
-import { t, type TranslationKey } from "../../i18n";
+import { currentLocale, t, type TranslationKey } from "../../i18n";
 
 // Calque « Trafic ». Deux sources indépendantes : le débit des routes en tuiles
 // TomTom (facultatif, sur clé) et les événements de Bison Futé (gratuits).
@@ -883,7 +883,7 @@ let trafficPopup: maplibregl.Popup | null = null;
 export function showTrafficEvent(map: MLMap, at: [number, number], properties: Record<string, unknown> | null) {
   trafficPopup?.remove();
   const kind = String(properties?.kind ?? "other");
-  const label = t((["jam", "accident", "roadworks", "closure"].includes(kind) ? `traffic.${kind}` : "traffic.other") as TranslationKey);
+  const label = t((["jam", "accident", "obstacle", "roadworks", "closure"].includes(kind) ? `traffic.${kind}` : "traffic.other") as TranslationKey);
   const box = document.createElement("div");
   const title = document.createElement("strong");
   title.textContent = [label, properties?.road].filter(Boolean).join(" · ");
@@ -892,6 +892,17 @@ export function showTrafficEvent(map: MLMap, at: [number, number], properties: R
     const text = document.createElement("p");
     text.textContent = String(properties.description);
     box.append(text);
+  }
+  // Depuis quand, et jusqu'à quand si la source le prévoit : un chantier de
+  // trois mois et un accident d'il y a dix minutes portaient la même pastille.
+  const when = [
+    typeof properties?.since === "number" && t("traffic.since", { when: trafficWhen(properties.since, Date.now(), currentLocale()) }),
+    typeof properties?.until === "number" && t("traffic.until", { when: trafficWhen(properties.until, Date.now(), currentLocale()) }),
+  ].filter(Boolean);
+  if (when.length) {
+    const line = document.createElement("p");
+    line.textContent = when.join(" · ");
+    box.append(line);
   }
   trafficPopup = new maplibregl.Popup({ className: "traffic-popup", closeButton: false, maxWidth: "280px", offset: 10 })
     .setLngLat(at)
@@ -985,6 +996,8 @@ export function trafficToGeoJSON(events: TrafficEvent[]): GeoJSON.FeatureCollect
       road: event.road,
       description: event.description,
       color: TRAFFIC_COLOR[event.severity] ?? TRAFFIC_COLOR.medium,
+      since: event.since,
+      until: event.until,
     };
     features.push({
       type: "Feature",

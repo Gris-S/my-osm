@@ -3140,6 +3140,39 @@ Points de conception :
   la règle du projet : un bouchon périmé servi sans que rien ne le signale est
   pire que pas de trafic du tout.
 
+**Les événements ont une date, et une place sur le trajet** (alpha.132,
+3 décembre 2026) :
+
+- **Seul ce qui a cours maintenant est dessiné** (`inEffect`). Relevé du jour
+  sur 506 enregistrements localisés : 22 ne commençaient que plus tard (des
+  chantiers prévus jusqu'à douze jours), 48 étaient finis, 6 suspendus — tous
+  dessinés jusque-là. Chaque enregistrement porte `overallStartTime` (506 sur
+  506), six sur dix `overallEndTime` ; `validityStatus` vaut `suspended` ou
+  `definedByValidityTimeSpec`.
+- **La bulle dit depuis quand**, et la fin prévue quand la source la donne
+  (`trafficWhen` : l'heure si c'est aujourd'hui, la date sinon).
+- **Le tronçon coloré se touche aussi**, à huit pixels près — sa pastille peut
+  être à des kilomètres.
+- **Un véhicule arrêté n'est pas un accident** : `Obstruction` donne la nature
+  `obstacle` (35 contre 7 accidents ce jour-là, tous dits « Accident »).
+- **Sur le trajet en voiture** (`eventsOnRoute`, `car/incidents.ts`) : accident,
+  obstacle, travaux et circulation modifiée, **récents (24 h) ou graves** —
+  le flux porte des arrêtés ouverts depuis 2023 —, à moins de 40 m du tracé,
+  devant, et **dans le bon sens** : un tronçon dont la fin se projette avant
+  le début est celui de la chaussée d'en face. **Avant de partir**, le panneau
+  d'itinéraire les dit sous la durée (`useRouteEvents`, trois lignes au plus,
+  cherchés sur le tracé de TomTom dès qu'il est là). **En route**, ils
+  rejoignent les incidents du couloir : repère sur la carte et annonce à mille
+  mètres, par le chemin existant. Ce que TomTom signale déjà de même nature à
+  moins de 500 m n'est pas repris (`withoutKnown`) ; au-delà, **les deux
+  sources peuvent se doubler** (accepté par l'utilisateur). En route, le flux
+  n'est relu qu'au bout d'un quart d'heure (`getTrafficEvents(maxAgeMs)`), et
+  il sert aussi **sans clé TomTom**. « Circulation modifiée » s'y dit
+  « incident », jamais « route fermée ».
+- Scénarios `incident-trafic` (bulle, dates, tronçon) et `incident-trajet`
+  (un événement réel du flux : panneau, repère, voix — `partirEnVoiture` sait
+  désormais regarder le panneau avant de partir, `avantDepart`).
+
 ### Modes en direct : vélos, carburants et recharge (`src/live/`, alpha.119)
 
 Deux modes de « Modes » (menu burger), **éteints par défaut** : chacun envoie
@@ -4424,7 +4457,8 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
   ligne de catégorie cherchée par étiquette).
 - **Un incident du calque Trafic se touche** (`showTrafficEvent`) : nature,
   route, description de la source, en texte seul (`textContent` — le flux est
-  extérieur). Après les commerces, avant le fond de carte.
+  extérieur). Après les commerces, avant le fond de carte. Dates, tronçon et
+  alerte sur le trajet : alpha.132, voir « Calque Trafic ».
 - **Arrivé, l'écran est rendu à la veille du téléphone** : deux minutes après
   l'arrivée en voiture (`PARKING_MS`, le temps de se garer), aussitôt en
   transports. Gardé allumé, il vidait la batterie tant qu'on n'avait pas fermé

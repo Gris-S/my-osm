@@ -706,9 +706,12 @@ export const fr = {
   "layers.trafficTitle": "Bouchons, accidents et chantiers du réseau routier national",
   "traffic.jam": "Bouchon",
   "traffic.accident": "Accident",
+  "traffic.obstacle": "Obstacle",
   "traffic.roadworks": "Travaux",
   "traffic.closure": "Circulation modifiée",
   "traffic.other": "Événement",
+  "traffic.since": "Début : {when}",
+  "traffic.until": "Fin prévue : {when}",
   "traffic.attribution": "Trafic : Bison Futé / DIR",
   "traffic.flowAttribution": "Débit : TomTom",
 

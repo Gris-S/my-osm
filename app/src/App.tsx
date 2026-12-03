@@ -31,7 +31,7 @@ import { reverseGeocode } from "./services/geocode";
 // Navigation guidée pas à pas — voir `src/navigation/README.md`. Tout tient
 // dans ce dossier ; l'application ne fait que l'appeler, lui donner un parcours
 // et passer deux valeurs à la carte.
-import { CarNavigationPanel, NavigationPanel, TransitNavigationPanel, collapseTransitPanel, useCarEta, useCarNavigation, hasLiveEngine, withMargin, useNavigation, RunButton, RunPanel, useNavDockClearance, useNavBannerBottom, crampedLevel, useRunModeEnabled, useRunSession, useTransitNavigation } from "./navigation";
+import { CarNavigationPanel, NavigationPanel, TransitNavigationPanel, collapseTransitPanel, useCarEta, useRouteEvents, pathThrough, useCarNavigation, hasLiveEngine, withMargin, useNavigation, RunButton, RunPanel, useNavDockClearance, useNavBannerBottom, crampedLevel, useRunModeEnabled, useRunSession, useTransitNavigation } from "./navigation";
 import { CONFIG } from "./config";
 import type { LonLat, Place, RouteStop } from "./types";
 import "./App.css";
@@ -212,6 +212,17 @@ export default function App() {
   }, [followedJourney]);
 
   const carEta = useCarEta(routePoints, itineraryOpen && routeMode === "driving" && !carNav.active, when);
+  // Les événements officiels sur ce trajet (`useRouteEvents`), cherchés sur le
+  // tracé que la navigation suivra — celui de TomTom dès qu'il est là, qui
+  // contourne les bouchons —, sinon sur celui du panneau.
+  const drivingPath = useMemo(
+    () =>
+      !itineraryOpen || routeMode !== "driving" || carNav.active
+        ? null
+        : (carEta ?? (route?.mode === "driving" ? pathThrough(route.segments.flatMap((segment) => segment.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })))) : null)),
+    [itineraryOpen, routeMode, carNav.active, carEta, route],
+  );
+  const routeEvents = useRouteEvents(drivingPath);
 
   const detailsRef = useRef(details);
   detailsRef.current = details;
@@ -1085,6 +1096,7 @@ export default function App() {
           onRemoveStop={handleRemoveStop}
           onMoveStop={handleMoveStop}
           route={route}
+          routeEvents={routeEvents}
           // La durée en voiture porte sa marge (`withMargin`), que le calcul
           // vienne de TomTom ou, sans clé, d'OSRM.
           liveEta={

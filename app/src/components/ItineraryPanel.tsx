@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { WhenAt } from "./WhenAt";
-import { ArrowDown, ArrowUp, Bike, Briefcase, Car, ChevronDown, ChevronRight, Footprints, Home, LocateFixed, MousePointerClick, Plus, Search, TrainFront, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, Briefcase, Car, ChevronDown, ChevronRight, Footprints, Home, LocateFixed, MousePointerClick, Plus, Search, TrainFront, TriangleAlert, X } from "lucide-react";
 import { CONFIG, maxWaypoints, type TravelMode } from "../config";
 import type { LonLat, Place, RouteResult, RouteStop, StopEdit, TripWhen } from "../types";
+import { trafficWhen, type TrafficEvent } from "../services/traffic";
 import { getNextDepartures, type NextDeparture } from "../services/transit";
 import type { TransitJourney, TransitLeg } from "../transport/journeyView";
 import { sourceName } from "../transport/sources";
@@ -529,6 +530,12 @@ interface ItineraryPanelProps {
    */
   liveEta?: { durationSeconds: number; distanceMeters: number } | null;
   /**
+   * Les événements officiels (Bison Futé) sur le trajet en voiture : accident,
+   * obstacle, travaux, circulation modifiée — récents ou graves seulement
+   * (`eventsOnRoute`). Dits sous la durée, avant de partir.
+   */
+  routeEvents?: { at: number; events: { event: TrafficEvent }[] };
+  /**
    * « Partir plus tard » (demande explicite, 13 octobre 2026) : l'heure de
    * départ ou d'arrivée voulue, `null` pour maintenant. `whenChoices` dit ce
    * que le mode en cours sait calculer — rien du tout pour la marche, le vélo,
@@ -571,6 +578,7 @@ export function ItineraryPanel({
   onMoveStop,
   route,
   liveEta,
+  routeEvents,
   when,
   onWhenChange,
   whenChoices,
@@ -816,6 +824,26 @@ export function ItineraryPanel({
                 arrive: formatClock(new Date(when.kind === "arrive" ? when.at : when.at + liveEta.durationSeconds * 1000)),
               })}
             </p>
+          )}
+          {/* Ce que Bison Futé signale sur ce trajet (demande du 3 décembre
+              2026) : trois lignes au plus, la plus proche d'abord. */}
+          {mode === "driving" && routeEvents && routeEvents.events.length > 0 && (
+            <ul className="itinerary-events">
+              {routeEvents.events.slice(0, 3).map(({ event }) => (
+                <li key={event.id}>
+                  <TriangleAlert size={14} />
+                  <span>
+                    {[
+                      t(`traffic.${event.kind}` as TranslationKey),
+                      event.road,
+                      event.since !== null && t("traffic.since", { when: trafficWhen(event.since, routeEvents.at, currentLocale()) }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}

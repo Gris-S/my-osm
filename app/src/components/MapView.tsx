@@ -38,7 +38,7 @@ import { geoFileBounds, type GeoFile } from "../services/geoFile";
 // dossier, et se retire avec lui.
 import type { NavChoice, NavMapState, CarTraffic } from "../navigation";
 import { followConnectivity, installOfflineTiles, offlineTransformRequest } from "../services/offline/nativeTiles";
-import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
+import { POI_SOURCE_ID, POI_LAYER_ID, POI_ICONS_LAYER_ID, LINE_SHAPE_SOURCE_ID, LINE_SHAPE_LAYER_ID, ROUTE_SOURCE_ID, ROUTE_LAYER_ID, CHOICE_SOURCE_ID, ROUTE_TRAFFIC_SOURCE_ID, MAPILLARY_IMAGE_LAYER_ID, PITCH_3D, styleReady, styleKey, resolveStyle, placesToGeoJSON, routeWidth, collectAttribution, EMPTY_COLLECTION, choicesToGeoJSON, routeTrafficToGeoJSON, routeToGeoJSON, installLineImages, applyRelief, applyBuildingRelief, installMapLayers, applyTraffic, showTrafficEvent, TRAFFIC_EVENT_LAYER_ID, TRAFFIC_STRETCH_LAYER_ID, applyMapillary, currentBbox, applyAreaOutline, areaLabelLayers, AREA_LABEL_CLASSES } from "./map/layers";
 import { subscribeCompass } from "../navigation/compass";
 import { useLatest } from "../hooks/useLatest";
 import { applySavedPins, SAVED_PINS_LAYER_ID } from "./map/savedPins";
@@ -790,6 +790,19 @@ export const MapView = memo(function MapView({
           const incident = map.queryRenderedFeatures(e.point, { layers: [TRAFFIC_EVENT_LAYER_ID] })[0];
           if (incident?.geometry.type === "Point") {
             showTrafficEvent(map, incident.geometry.coordinates as [number, number], incident.properties);
+            return;
+          }
+          // Le tronçon coloré aussi, à huit pixels près : il fait trois à huit
+          // pixels de large, et sa pastille peut être à des kilomètres de là.
+          const reach = 8;
+          const stretch = map.getLayer(TRAFFIC_STRETCH_LAYER_ID)
+            ? map.queryRenderedFeatures(
+                [[e.point.x - reach, e.point.y - reach], [e.point.x + reach, e.point.y + reach]],
+                { layers: [TRAFFIC_STRETCH_LAYER_ID] }
+              )[0]
+            : undefined;
+          if (stretch) {
+            showTrafficEvent(map, [e.lngLat.lng, e.lngLat.lat], stretch.properties);
             return;
           }
         } catch {
