@@ -1792,26 +1792,71 @@
   border-top: 1px solid var(--hairline);
 }
 
-/* La jauge des bouchons (`TrafficGauge`) : le trajet restant, debout sur le
-   bord droit, la voiture en bas. Fond plein, comme le reste. */
+/* La jauge des bouchons (`TrafficGauge`) : debout sur le bord droit, la voiture
+   monte dessus. Fond plein, comme le reste. */
 .car-gauge {
   position: absolute;
   right: max(14px, env(safe-area-inset-right));
   top: 50%;
   transform: translateY(-50%);
   z-index: 11;
-  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 7px;
   border-radius: 14px;
   background: var(--surface-solid);
   box-shadow: var(--shadow-float);
 }
 
+/* Le chiffre se lit d'un regard : un mot, la distance en gras, et le retard
+   sur la couleur du ralentissement. */
+.car-gauge-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.car-gauge-label small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.car-gauge-label strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.car-gauge-label em {
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: #ff3b30;
+}
+
+/* Du blanc sur l'orange ne se lit pas. */
+.car-gauge-label.is-slow em {
+  color: #1c1c1e;
+  background: #ff9f0a;
+}
+
 .car-gauge-track {
   position: relative;
   width: 8px;
-  height: min(34vh, 260px);
+  /* Avec l'étiquette, l'encart garde la hauteur qu'il avait sans elle. */
+  height: min(28vh, 210px);
   border-radius: 4px;
-  background: color-mix(in srgb, #007aff 45%, var(--surface-solid));
+  /* Neutre : seules les couleurs du trafic parlent. Le bleu d'avant en faisait
+     une troisième, que rien n'expliquait. */
+  background: color-mix(in srgb, var(--text-secondary) 35%, var(--surface-solid));
 }
 
 .car-gauge-part {
@@ -1831,12 +1876,13 @@
   background: #ff3b30;
 }
 
+/* La voiture : centrée sur sa place le long de la règle (`bottom` en ligne). */
 .car-gauge-here {
   position: absolute;
   left: 50%;
-  bottom: -2px;
-  width: 14px;
-  height: 14px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   transform: translateX(-50%);
   background: #007aff;

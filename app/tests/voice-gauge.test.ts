@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_VOICE_MEMORY, maneuverSentence, nextAnnouncement, spokenDistance } from "../src/navigation/voice";
-import { gaugeView, trafficSpans } from "../src/navigation/car/carTraffic";
+import { gaugeView, keepJamStart, trafficSpans } from "../src/navigation/car/carTraffic";
 import { corridorBbox, readIncidents } from "../src/navigation/car/incidents";
 import { brightnessTarget } from "../src/services/ambientLight";
 import { setLang } from "../src/i18n";
@@ -74,7 +74,39 @@ describe("jauge des bouchons", () => {
   it("dit ce qu'il reste quand on est dedans", () => {
     const view = gaugeView(spans, 3000, 10_000)!;
     expect(view.next).toEqual({ inside: true, meters: 1000, delaySeconds: 120, level: "jam" });
-    expect(view.parts[0].start).toBe(0);
+  });
+
+  it("dans un bouchon, la règle est le bouchon : la voiture y monte, le reste est en couleur", () => {
+    // À mi-chemin du bouchon de 2 à 4 km — et non plus un trait sous la voiture.
+    const view = gaugeView(spans, 3000, 10_000)!;
+    expect(view.here).toBe(0.5);
+    expect(view.parts).toEqual([{ start: 0.5, size: 0.5, level: "jam" }]);
+    // Hors d'un bouchon, la voiture reste en bas du trajet restant.
+    expect(gaugeView(spans, 0, 10_000)!.here).toBe(0);
+  });
+
+  it("suit le bouchon jusqu'à son dernier mètre", () => {
+    const view = gaugeView(spans, 3950, 10_000)!;
+    expect(view.next).toMatchObject({ inside: true, meters: 50 });
+    expect(view.here).toBeCloseTo(0.975);
+  });
+
+  it("une réévaluation ne ramène pas le bouchon sous la voiture", () => {
+    // À 3 km, le parcours épinglé repart de là : le bouchon y « commence », et finit plus loin qu'annoncé.
+    const pinned = [
+      { fromMeters: 3000, toMeters: 4500, level: "jam" as const, delaySeconds: 150 },
+      { fromMeters: 7000, toMeters: 8000, level: "slow" as const, delaySeconds: 30 },
+    ];
+    const kept = keepJamStart(spans, pinned, 3000);
+    expect(kept[0]).toMatchObject({ fromMeters: 2000, toMeters: 4500 });
+    expect(kept[1]).toBe(pinned[1]);
+    const view = gaugeView(kept, 3000, 10_000)!;
+    expect(view.here).toBeCloseTo(0.4);
+    // Le retard reste celui que la source vient de rendre pour ce qui reste.
+    expect(view.next).toMatchObject({ inside: true, meters: 1500 });
+    expect(view.next!.delaySeconds).toBeCloseTo(150);
+    // Hors d'un bouchon, rien ne change.
+    expect(keepJamStart(spans, pinned, 500)).toBe(pinned);
   });
 
   it("dessine un ralentissement trop court, mais ne parle que du suivant", () => {

@@ -294,27 +294,35 @@ function VoiceButton() {
 }
 
 /**
- * La jauge des bouchons : le trajet **qui reste**, de la voiture (en bas) à
- * l'arrivée (en haut), et ce qui ralentit dessus en orange et en rouge
- * (demande explicite, 13 octobre 2026). Elle n'existe que s'il y a un
+ * La jauge des bouchons, debout sur le bord droit (forme retenue par
+ * l'utilisateur, 13 octobre 2026). Elle n'existe que s'il y a un
  * ralentissement devant.
  *
- * Elle répond à deux questions qu'on se pose dans un bouchon et que la carte,
- * cadrée sur le prochain carrefour, ne montre pas : **où en suis-je**, et **y
- * en a-t-il d'autres après**. Debout sur le bord droit — la forme retenue par
- * l'utilisateur après essai des deux ; la phrase (« bouchon dans 3 km ») n'est
- * pas affichée, elle sert à la synthèse vocale de l'appareil.
+ * **Dans un bouchon, elle est son avancement** : le bas est son début, le haut
+ * sa fin, la voiture monte, et ce qui reste est en couleur. **Hors d'un
+ * bouchon**, elle est le trajet qui reste, avec ce qui ralentit dessus. Dans
+ * les deux cas l'étiquette dit le chiffre — « encore 1,2 km », « dans 3 km » —
+ * et ce que cela coûte : la barre seule, trois couleurs sans un mot, ne se
+ * lisait pas (demande du 2 décembre 2026).
  */
 function TrafficGauge({ view }: { view: GaugeView }) {
   const { nav } = useNav();
   const next = view.next;
   const minutes = next ? Math.round(next.delaySeconds / 60) : 0;
+  const delay = minutes >= 1 ? nav("car.jamDelay", { minutes }) : "";
+  const distance = next ? formatDistance(next.meters) : "";
   const text = next
-    ? nav(`car.${next.level}${next.inside ? "Inside" : "Ahead"}`, { distance: formatDistance(next.meters) }) +
-      (minutes >= 1 ? ` · ${nav("car.jamDelay", { minutes })}` : "")
+    ? nav(`car.${next.level}${next.inside ? "Inside" : "Ahead"}`, { distance }) + (delay ? ` · ${delay}` : "")
     : "";
   return (
     <div className="car-gauge" role="img" aria-label={`${nav("car.gauge")}. ${text}`} title={text || undefined}>
+      {next && (
+        <div className={`car-gauge-label is-${next.level}`}>
+          <small>{nav(next.inside ? "car.gaugeInside" : "car.gaugeAhead")}</small>
+          <strong>{distance}</strong>
+          {delay && <em>{delay}</em>}
+        </div>
+      )}
       <div className="car-gauge-track">
         {view.parts.map((part, index) => (
           <span
@@ -323,7 +331,7 @@ function TrafficGauge({ view }: { view: GaugeView }) {
             style={{ bottom: `${part.start * 100}%`, height: `${part.size * 100}%` }}
           />
         ))}
-        <span className="car-gauge-here" />
+        <span className="car-gauge-here" style={{ bottom: `calc(${view.here * 100}% - 8px)` }} />
       </div>
     </div>
   );

@@ -288,7 +288,7 @@ const reglages = (objet) =>
  */
 const positionLeLongDe = (points, intervalle = 300) =>
   js(`(()=>{
-    const pts=${JSON.stringify(points)};
+    let pts=${JSON.stringify(points)};
     if(!pts.length) return false;
     const cap=(a,b)=>{const y=Math.sin((b[0]-a[0])*Math.PI/180)*Math.cos(b[1]*Math.PI/180);
       const x=Math.cos(a[1]*Math.PI/180)*Math.sin(b[1]*Math.PI/180)-Math.sin(a[1]*Math.PI/180)*Math.cos(b[1]*Math.PI/180)*Math.cos((b[0]-a[0])*Math.PI/180);
@@ -318,6 +318,8 @@ const positionLeLongDe = (points, intervalle = 300) =>
     window.__parcoursArretA=(rang)=>{butee=rang;roule=true;arrete=i>=rang};
     window.__parcoursArrete=()=>arrete;
     window.__parcoursRang=()=>i;
+    // Suivre un autre tracé depuis son début : celui que l'application a retenu, quand il compte.
+    window.__parcoursSuivre=(nouveaux)=>{pts=nouveaux;i=0;butee=pts.length-1};
     // Se déporter du tracé, en degrés : de quoi provoquer un recalcul.
     window.__parcoursDeport=(dLon,dLat)=>{deport=[dLon,dLat]};
     return true})()`);
@@ -545,6 +547,23 @@ const angleEntre = (a, b) => {
 const journalDepuis = async (depuis) =>
   JSON.parse((await js(`JSON.stringify((window.__myosm?.journal?.read()||[]).filter(e=>e.t>=${depuis}))`)) ?? "[]");
 
+/** Un tracé égrené : un point tous les quinze mètres au plus, pour un conducteur qui avance sans sauter. */
+function egrener(brut) {
+  const points = [];
+  for (let k = 0; k < brut.length - 1; k++) {
+    const pas = Math.max(1, Math.ceil(metresEntre(brut[k], brut[k + 1]) / 15));
+    for (let j = 0; j < pas; j++) {
+      const t = j / pas;
+      points.push([
+        Number((brut[k][0] + (brut[k + 1][0] - brut[k][0]) * t).toFixed(6)),
+        Number((brut[k][1] + (brut[k + 1][1] - brut[k][1]) * t).toFixed(6)),
+      ]);
+    }
+  }
+  points.push(brut[brut.length - 1]);
+  return points;
+}
+
 /**
  * Lance un guidage voiture le long d'un trajet de référence, conducteur posé
  * au départ et **immobile** : `window.__parcoursRouler()` ou
@@ -569,19 +588,7 @@ async function partirEnVoiture(DEPART, ARRIVEE, intervalle = 700, { prolonger = 
   }
   if (!verifier("un trajet de référence est obtenu", trajet !== null)) return null;
 
-  const points = [];
-  const brut = trajet.geometry.coordinates;
-  for (let k = 0; k < brut.length - 1; k++) {
-    const pas = Math.max(1, Math.ceil(metresEntre(brut[k], brut[k + 1]) / 15));
-    for (let j = 0; j < pas; j++) {
-      const t = j / pas;
-      points.push([
-        Number((brut[k][0] + (brut[k + 1][0] - brut[k][0]) * t).toFixed(6)),
-        Number((brut[k][1] + (brut[k + 1][1] - brut[k][1]) * t).toFixed(6)),
-      ]);
-    }
-  }
-  points.push(brut[brut.length - 1]);
+  const points = egrener(trajet.geometry.coordinates);
   const arrivee = points.length - 1;
   // Continuer tout droit au-delà de l'arrivée, comme qui cherche à se garer.
   if (prolonger > 0) {
@@ -2735,6 +2742,75 @@ const SCENARIOS = [
       const revenu = await attendreQue("!document.querySelector('.nav-recenter')", 12_000);
       verifier("sans y toucher, la carte revient seule à la voiture", revenu);
 
+      await arreterGuidage();
+    },
+  },
+
+  {
+    id: "jauge-avancement",
+    titre: "Dans un bouchon, la jauge dit où l'on en est et ce qu'il en reste",
+    /**
+     * Signalé le 2 décembre 2026 : « on ne sait pas en la regardant où nous en
+     * sommes dans les bouchons et s'ils sont bientôt finis ». La jauge mesurait
+     * tout le trajet restant ; le bouchon où l'on roulait tenait sous le point
+     * de la voiture. On roule donc **jusque dans** un vrai bouchon du
+     * périphérique, et on regarde le point monter. Sans bouchon à cette heure,
+     * le scénario le dit au lieu de conclure.
+     */
+    async executer() {
+      await scene();
+      const depart = await partirEnVoiture([2.3255, 48.8215], [2.4125, 48.8655], 400);
+      if (!depart) return;
+      await dodo(2500);
+      // Ce que l'écran montre, mesuré : la place du point sur la règle, et ce qui est en couleur.
+      const lire = () =>
+        js(`(()=>{const g=document.querySelector('.car-gauge');if(!g)return null;
+          const t=g.querySelector('.car-gauge-track').getBoundingClientRect();
+          const h=g.querySelector('.car-gauge-here').getBoundingClientRect();
+          const parts=[...g.querySelectorAll('.car-gauge-part')].map(p=>p.getBoundingClientRect());
+          const c=g.getBoundingClientRect();const l=g.querySelector('.car-gauge-label');const lr=l?.getBoundingClientRect();
+          return {point:+((t.bottom-(h.top+h.height/2))/t.height).toFixed(3),parts:parts.length,
+            bas:parts.length?+((t.bottom-Math.max(...parts.map(p=>p.bottom)))/t.height).toFixed(3):null,
+            distance:l?.querySelector('strong')?.textContent??'',retard:l?.querySelector('em')?.textContent??'',
+            dedans:lr?lr.left>=c.left&&lr.right<=c.right:true,dit:g.getAttribute('aria-label')??''}})()`);
+      const avant = await lire();
+      if (!avant) {
+        verifier("pas de bouchon sur ce trajet à cette heure : jauge non éprouvée", true, "elle n'existe que s'il y en a un");
+        return arreterGuidage();
+      }
+      // La phrase suit le titre dans le libellé : sans elle (ralentissements trop courts), pas d'étiquette à attendre.
+      if (avant.dit.split(". ").slice(1).join(". ").trim()) {
+        verifier("l'étiquette donne la distance en clair, sans déborder", /\d/.test(avant.distance) && avant.dedans, `« ${avant.distance} » ${avant.retard} — ${avant.dit}`);
+      }
+      capture("45-jauge-avant");
+
+      // **On roule sur le tracé de l'application, pas sur celui de la référence** :
+      // aux heures de bouchon TomTom les contourne, le conducteur quittait la
+      // route au premier carrefour, et chaque recalcul remettait le bouchon
+      // « devant » (premier essai : quatre recalculs, jamais dedans).
+      const suivi = await js(`window.__myosm.map.getSource('route-source').getData().then(d=>d.features.flatMap(f=>f.geometry.coordinates))`);
+      if (!verifier("le tracé suivi se lit sur la carte", Array.isArray(suivi) && suivi.length > 10, `${suivi?.length} point(s)`)) return arreterGuidage();
+      await js(`(()=>{window.__parcoursSuivre(${JSON.stringify(egrener(suivi))});window.__parcoursRouler();return true})()`);
+      // Dedans dès que le point a quitté le bas : hors d'un bouchon il n'en bouge pas.
+      let entre = avant.point > 0.02 ? avant : null;
+      for (let k = 0; k < 150 && !entre; k++) {
+        await dodo(1000);
+        const vue = await lire();
+        if (!vue) break;
+        if (vue.point > 0.02) entre = vue;
+      }
+      if (!entre) {
+        verifier("aucun bouchon atteint en roulant : avancement non éprouvé", true, JSON.stringify(await lire()));
+        return arreterGuidage();
+      }
+      verifier("dans le bouchon, une seule couleur : ce qu'il en reste, à partir de la voiture", entre.parts === 1 && Math.abs(entre.bas - entre.point) < 0.03, JSON.stringify(entre));
+      verifier("l'étiquette dit ce qu'il reste", /\d/.test(entre.distance) && entre.dedans, `« ${entre.distance} » ${entre.retard}`);
+      capture("45-jauge-dedans");
+      await dodo(8000);
+      const apres = await lire();
+      verifier("en avançant, le point monte", apres !== null && apres.point > entre.point, `${entre.point} → ${apres?.point} (« ${entre.distance} » → « ${apres?.distance} »)`);
+      verifier("rien ne se recouvre", (await chevauchements()) === "", await chevauchements());
+      capture("45-jauge-avancement");
       await arreterGuidage();
     },
   },

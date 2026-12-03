@@ -200,12 +200,42 @@ export function trafficSpans(route: Pick<CarRoute, "measures" | "traffic">, offs
   return spans.sort((a, b) => a.fromMeters - b.fromMeters);
 }
 
-/** En deçà de cette longueur restante, un ralentissement se dessine mais ne se dit pas, en mètres. */
+/**
+ * Une réévaluation rend le trafic d'un parcours qui **part d'où l'on est** : le
+ * bouchon où l'on roule y recommence sous la voiture, et son avancement
+ * retombait à zéro toutes les trois minutes (douze fois sur le trajet du
+ * 30 novembre 2026). Il garde donc le début qu'on lui connaissait.
+ */
+export function keepJamStart(before: TrafficSpan[], after: TrafficSpan[], atMeters: number): TrafficSpan[] {
+  // Cinquante mètres de marge : le parcours épinglé part du relevé GPS, pas de son projeté.
+  const here = (span: TrafficSpan) => span.fromMeters <= atMeters + 50 && span.toMeters > atMeters;
+  const was = before.find(here);
+  if (!was) return after;
+  return after.map((span) => {
+    if (!here(span) || was.fromMeters >= span.fromMeters) return span;
+    // Le retard rendu ne vaut que pour ce qui reste : il s'étend au prorata,
+    // pour que `gaugeView` retrouve le même en le rapportant à la longueur.
+    const stretch = (span.toMeters - was.fromMeters) / (span.toMeters - span.fromMeters);
+    return { ...span, fromMeters: was.fromMeters, delaySeconds: span.delaySeconds * stretch };
+  });
+}
+
+/** En deçà de cette longueur, un ralentissement se dessine mais ne se dit pas, en mètres. */
 const GAUGE_TEXT_METERS = 200;
 
-/** Ce que la jauge dessine : des parts du trajet **restant**, de 0 (la voiture) à 1 (l'arrivée). */
+/**
+ * Ce que la jauge dessine, sur une règle de 0 (en bas) à 1 (en haut).
+ *
+ * **Hors d'un bouchon**, la règle est le trajet restant : la voiture en bas,
+ * l'arrivée en haut. **Dans un bouchon**, la règle est ce bouchon, de son début
+ * à sa fin, et la voiture y monte : sur le trajet entier, un bouchon de deux
+ * kilomètres tenait sous le point de la voiture, et l'on ne voyait ni où l'on
+ * en était ni s'il finissait (demande du 2 décembre 2026).
+ */
 export interface GaugeView {
   parts: { start: number; size: number; level: TrafficLevel }[];
+  /** La voiture sur la règle : 0 hors d'un bouchon, son avancement dedans. */
+  here: number;
   /**
    * Le ralentissement où l'on est, ou le prochain : sa distance, ce qu'il en
    * reste, ce qu'il coûte. `null` si ceux qui restent sont trop courts pour
@@ -222,6 +252,21 @@ export function gaugeView(spans: TrafficSpan[], traveledMeters: number, totalMet
   const remaining = totalMeters - traveledMeters;
   const ahead = spans.filter((span) => span.toMeters > traveledMeters);
   if (remaining <= 0 || !ahead.length) return null;
+  // La phrase ne parle que de ce qui compte : constaté sur le téléphone, la
+  // jauge annonçait « encore 46 m » pour un feu au départ, alors que le vrai
+  // bouchon était à treize kilomètres. La longueur **entière** décide, pas ce
+  // qu'il en reste : on suit un bouchon jusqu'à son dernier mètre.
+  const first = ahead.find((span) => span.toMeters - span.fromMeters >= GAUGE_TEXT_METERS);
+  if (first && first.fromMeters <= traveledMeters) {
+    const left = (first.toMeters - traveledMeters) / (first.toMeters - first.fromMeters);
+    return {
+      // Ce qui reste du bouchon est en couleur, ce qui est fait ne l'est plus.
+      parts: [{ start: 1 - left, size: left, level: first.level }],
+      here: 1 - left,
+      // Le retard qui reste est la part de sa longueur qui reste.
+      next: { inside: true, level: first.level, meters: first.toMeters - traveledMeters, delaySeconds: first.delaySeconds * left },
+    };
+  }
   const parts = ahead.map((span) => {
     const from = Math.max(span.fromMeters, traveledMeters);
     return {
@@ -230,21 +275,11 @@ export function gaugeView(spans: TrafficSpan[], traveledMeters: number, totalMet
       level: span.level,
     };
   });
-  // La phrase ne parle que de ce qui compte : constaté sur le téléphone, la
-  // jauge annonçait « encore 46 m » pour un feu au départ, alors que le vrai
-  // bouchon était à treize kilomètres.
-  const first = ahead.find((span) => span.toMeters - Math.max(span.fromMeters, traveledMeters) >= GAUGE_TEXT_METERS);
-  if (!first) return { parts, next: null };
-  const inside = first.fromMeters <= traveledMeters;
-  const length = first.toMeters - first.fromMeters;
   return {
     parts,
-    next: {
-      inside,
-      level: first.level,
-      meters: inside ? first.toMeters - traveledMeters : first.fromMeters - traveledMeters,
-      // Dans le bouchon, le retard qui reste est la part de sa longueur qui reste.
-      delaySeconds: inside ? first.delaySeconds * ((first.toMeters - traveledMeters) / length) : first.delaySeconds,
-    },
+    here: 0,
+    next: first
+      ? { inside: false, level: first.level, meters: first.fromMeters - traveledMeters, delaySeconds: first.delaySeconds }
+      : null,
   };
 }

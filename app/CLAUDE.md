@@ -1687,7 +1687,8 @@ Onze demandes après des trajets en voiture et en transports ; les scénarios
   aucun moteur.
 - **La jauge des bouchons** (`TrafficGauge`, `gaugeView` dans `carTraffic.ts`) :
   le trajet restant, ce qui ralentit en orange et rouge, et une phrase pour le
-  premier ralentissement d'au moins 200 m. **Deux formes à l'essai** — couchée
+  premier ralentissement d'au moins 200 m — **refaite à l'alpha.129, voir plus
+  bas**. **Deux formes à l'essai** — couchée
   sous le bandeau, debout sur le bord droit — en attendant que l'utilisateur
   en retienne une : retirer l'autre (un appel dans `CarNavigationPanel`, et ses
   règles `.is-vertical`). Les ralentissements d'une réévaluation se lisent sur
@@ -1743,6 +1744,38 @@ boutons du lecteur grossissent et leur zone de toucher **déborde de l'encart**
 deux ; les durées en voiture portent une **marge** de 15 %, cinq minutes au
 plus (`withMargin`, à l'affichage seulement) ; en transports, l'heure du
 prochain passage est dans une **capsule bleue** sous l'instruction.
+
+**La jauge dit où l'on en est dans le bouchon** (alpha.129, 3 décembre 2026 ;
+signalé la veille : « des couleurs incompréhensibles, on ne sait pas où nous en
+sommes dans les bouchons et s'ils sont bientôt finis »). Elle mesurait le
+trajet **restant** : un bouchon de deux kilomètres sur trente tenait sous le
+point de la voiture, et rien n'était chiffré.
+
+- **Dans un bouchon, la règle est ce bouchon** (`gaugeView`, `here`) : le bas
+  est son début, le haut sa fin, le point de la voiture monte, et seul ce qui
+  **reste** est en couleur. Hors d'un bouchon elle reste le trajet restant,
+  voiture en bas. On est « dedans » jusqu'au dernier mètre : c'est la longueur
+  entière du ralentissement qui se compare aux 200 m, plus ce qu'il en reste.
+- **Une étiquette chiffre** au-dessus de la barre (`.car-gauge-label`) :
+  « encore 1,2 km » ou « dans 3 km », et le retard sur la couleur du
+  ralentissement. La phrase entière reste dans `aria-label`.
+- **La règle est grise** : le bleu d'avant faisait une troisième couleur que
+  rien n'expliquait. Orange et rouge sont seuls à parler, comme sur le tracé.
+- **Une réévaluation ne remet pas l'avancement à zéro** (`keepJamStart`) : le
+  parcours épinglé part d'où l'on est, le bouchon y « recommençait » toutes
+  les trois minutes — douze fois sur le trajet du 30 novembre. Il garde le
+  début qu'on lui connaissait, et son retard s'étend au prorata. **Un recalcul
+  (route quittée, meilleur trajet adopté) repart en revanche de zéro** : le
+  nouveau parcours ne sait rien de l'ancien.
+- Relevé du 3 décembre sur cinq trajets chargés (périphérique, A86, A1, A7) :
+  TomTom rend **peu de sections, longues et disjointes** (1,4 à 7,2 km, onze
+  en tout) — aucune fusion de tronçons voisins n'a été écrite, faute d'en
+  avoir vu.
+- Scénario **`jauge-avancement`** : il roule jusque dans un vrai bouchon du
+  périphérique et mesure le point qui monte. **Il suit le tracé de
+  l'application** (`route-source` relue sur la carte, `__parcoursSuivre`), pas
+  celui de la référence OSRM : aux heures de bouchon TomTom les contourne, le
+  conducteur quittait la route et chaque recalcul remettait le bouchon devant.
 
 **Le point bleu de la liste des stations** (alpha.91, `ridePosition` dans
 `transitGuide.ts`) : où l'on est sur la ligne, sans texte. La liste commence à

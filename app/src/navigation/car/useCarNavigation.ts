@@ -12,7 +12,7 @@ import { pointAtMeters } from "../geo";
 import { rerouteRetryDelayMs, targetsAhead, REROUTE_MIN_GAP_MS } from "../progress";
 import { bubbleAnchors, getCarProposals, type CarProposal, type ProposalId } from "./proposals";
 import { useSimulatedDriver } from "./carSimulate";
-import { INCIDENT_LABEL, trafficOverlay, trafficSegments, trafficSpans, type CarTraffic, type TrafficIncident, type TrafficSpan } from "./carTraffic";
+import { INCIDENT_LABEL, keepJamStart, trafficOverlay, trafficSegments, trafficSpans, type CarTraffic, type TrafficIncident, type TrafficSpan } from "./carTraffic";
 import { note } from "../journal";
 import { setDrivingBrightness } from "../../services/ambientLight";
 import { setNavRendering } from "../../components/map/navGlide";
@@ -895,12 +895,17 @@ export function useCarNavigation(): CarNavSession {
           if (Math.abs(drift) >= ETA_DRIFT_SECONDS) setEtaDriftSeconds(Math.round(drift));
           // Et ce qui ralentit devant : le parcours épinglé revient avec le
           // trafic du moment, depuis l'endroit où l'on est.
-          setPinnedTraffic({
+          setPinnedTraffic((previous) => ({
             route: current,
             traffic: trafficOverlay(pinned),
-            // Le parcours épinglé part d'où l'on était : ses mètres se décalent d'autant.
-            spans: trafficSpans(pinned, where.traveledMeters),
-          });
+            // Le parcours épinglé part d'où l'on était : ses mètres se décalent
+            // d'autant, et le bouchon où l'on roule garde son début.
+            spans: keepJamStart(
+              previous?.route === current ? previous.spans : trafficSpans(current),
+              trafficSpans(pinned, where.traveledMeters),
+              where.traveledMeters,
+            ),
+          }));
         })
         .catch((e: unknown) => {
           note("car.reevaluate.error", { message: e instanceof Error ? e.message : String(e) });
