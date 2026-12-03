@@ -547,6 +547,23 @@ const angleEntre = (a, b) => {
 const journalDepuis = async (depuis) =>
   JSON.parse((await js(`JSON.stringify((window.__myosm?.journal?.read()||[]).filter(e=>e.t>=${depuis}))`)) ?? "[]");
 
+/**
+ * Retient l'écoute du greffon de musique, pour lui faire dire ensuite qu'un
+ * morceau joue (`morceauSimule`) sans toucher au lecteur du téléphone. À poser
+ * **avant** de lancer une navigation : c'est elle qui s'abonne.
+ */
+const espionnerMusique = () =>
+  js(`(()=>{const cap=window.Capacitor;if(!cap||cap.__espion)return !!cap;cap.__espion=true;window.__appels=[];window.__ecoute=null;
+    const vers=cap.toNative.bind(cap);
+    cap.toNative=(plugin,methode,options,rappel)=>{const id=vers(plugin,methode,options,rappel);
+      if(plugin==='NowPlaying'&&methode==='addListener')window.__ecoute=id;return id};return true})()`);
+
+/** L'événement `change` du greffon, tel que le natif l'envoie. */
+const morceauSimule = (titre) =>
+  js(`(()=>{window.Capacitor.fromNative({callbackId:window.__ecoute,pluginId:'NowPlaying',methodName:'addListener',
+    save:true,success:true,data:{permission:true,track:{title:${JSON.stringify(titre)},artist:'Gazebo',album:'',app:'Qobuz',
+    package:'com.qobuz.music',playing:true}}});return true})()`);
+
 /** Un tracé égrené : un point tous les quinze mètres au plus, pour un conducteur qui avance sans sauter. */
 function egrener(brut) {
   const points = [];
@@ -2956,6 +2973,7 @@ const SCENARIOS = [
       };
 
       await scene({ filtres: '["transport","food"]' });
+      await espionnerMusique();
       await positionSimulee(48.8726, 2.3311); // Auber
       await cliquer(".locate-button");
       await dodo(1500);
@@ -2977,6 +2995,14 @@ const SCENARIOS = [
         for (let k = 0; k < 4 && !(await js("!!document.querySelector('.transit-stations')")); k++) {
           await js("(()=>{const b=document.querySelectorAll('.transit-nudge button')[1];if(b)b.click();return true})()");
           await dodo(600);
+        }
+        // Le cas le plus serré, vu le 2 décembre 2026 : l'encart de musique en
+        // plus, la boussole cède — et sa place, restée prise, descendait sur
+        // le bouton des calques. Sur le trajet long, un morceau joue donc.
+        if (nom === "La Défense" && !(await js("!!document.querySelector('.music-card:not(.is-notice)')")) && (await attendreQue("!!window.__ecoute", 5000))) {
+          await morceauSimule("Masterpiece");
+          verifier(`${nom} : l'encart de musique paraît`, await attendre(".music-card:not(.is-notice)", 6000));
+          await dodo(900);
         }
         const ouvert = await hauteurDock();
         verifier(`${nom} : ouvert, rien ne se recouvre`, (await chevauchements()) === "", `${ouvert} px — ${await chevauchements()}`);
@@ -3166,17 +3192,11 @@ const SCENARIOS = [
     // qu'un morceau joue, comme `musique-boutons`.
     async executer() {
       await scene();
-      await js(`(()=>{const cap=window.Capacitor;if(!cap||cap.__espion)return !!cap;cap.__espion=true;window.__appels=[];window.__ecoute=null;
-        const vers=cap.toNative.bind(cap);
-        cap.toNative=(plugin,methode,options,rappel)=>{const id=vers(plugin,methode,options,rappel);
-          if(plugin==='NowPlaying'&&methode==='addListener')window.__ecoute=id;return id};return true})()`);
+      await espionnerMusique();
       const depart = await partirEnVoiture(EVRY, CORBEIL);
       if (!depart) return;
       if (!verifier("le guidage écoute le greffon de musique", await attendreQue("!!window.__ecoute", 10_000))) return arreterGuidage();
-      const morceau = (titre) =>
-        js(`(()=>{window.Capacitor.fromNative({callbackId:window.__ecoute,pluginId:'NowPlaying',methodName:'addListener',
-          save:true,success:true,data:{permission:true,track:{title:${JSON.stringify(titre)},artist:'Gazebo',album:'',app:'Qobuz',
-          package:'com.qobuz.music',playing:true}}});return true})()`);
+      const morceau = morceauSimule;
       // Ce que fait le titre, lu sur l'élément : combien de passages prévus, s'il bouge, où il est.
       const lire = () =>
         js(`(()=>{const e=document.querySelector('.music-title .marquee-inner');if(!e)return null;const cs=getComputedStyle(e);

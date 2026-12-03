@@ -1733,7 +1733,11 @@ Onze demandes après des trajets en voiture et en transports ; les scénarios
   celle du train prévu trompait quand on en avait pris un autre.
 - **La colonne de droite cède ses boutons** quand elle ne tient pas entre le
   bandeau et la colonne du bas (`crampedLevel`) : signets, puis catégories,
-  puis boussole.
+  puis boussole. **La boussole quitte alors la colonne** (`display: none`,
+  alpha.131) au lieu d'être seulement cachée : sa place, restée prise au bas
+  de `.map-dock`, descendait sur le bouton des calques dès que l'encart de
+  musique s'ajoutait (`panneau-transports`, qui simule désormais un morceau
+  sur son trajet le plus long).
 - **La fiche d'un arrêt met en avant le passage du trajet suivi**
   (`transport/journeyFocus.ts`) : sa ligne en tête, dépliée, cerclée.
 

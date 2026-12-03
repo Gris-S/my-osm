@@ -694,9 +694,16 @@
    (`crampedLevel`) : les signets cèdent d'abord, puis les catégories, puis la
    boussole. La position et les calques restent. */
 .app-shell:is(.is-cramped-1, .is-cramped-2, .is-cramped-3) .bookmarks-menu,
-.app-shell:is(.is-cramped-2, .is-cramped-3) .filter-menu,
-.app-shell.is-cramped-3 .compass-button {
+.app-shell:is(.is-cramped-2, .is-cramped-3) .filter-menu {
   visibility: hidden;
+}
+
+/* La boussole, elle, **quitte** la colonne : seulement cachée, sa place restait
+   prise au bas de `.map-dock`, qui descendait alors sur le bouton des calques
+   (scénario `panneau-transports`, 2 décembre 2026, encart de musique à
+   l'écran : « map-dock × map-options »). */
+.app-shell.is-cramped-3 .compass-button {
+  display: none;
 }
 
 /* Les boutons du bas remontent au-dessus de la barre de route. La transition
