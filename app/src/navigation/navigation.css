@@ -1799,6 +1799,53 @@
   border-top: 1px solid var(--hairline);
 }
 
+/* « Reprendre la navigation vers … ? » (`ResumePrompt`) : au milieu de la
+   carte, là où aucun bouton ne vit — c'est une question, on y répond. */
+.nav-resume {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(320px, calc(100vw - 48px));
+  padding: 18px 18px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float);
+}
+
+.nav-resume p {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.nav-resume-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.nav-resume-actions button {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nav-resume-no {
+  background: rgba(120, 120, 128, 0.16);
+  color: var(--text-primary);
+}
+
+.nav-resume-yes {
+  background: var(--accent);
+  color: #fff;
+}
+
 /* La jauge des bouchons (`TrafficGauge`) : debout sur le bord droit, la voiture
    monte dessus. Fond plein, comme le reste. */
 .car-gauge {

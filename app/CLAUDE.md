@@ -1089,6 +1089,31 @@ s'ouvre depuis le menu principal.
   hors développement, et la boucle refuse de partir — parce qu'une position
   inventée affichée comme une vraie serait le pire des défauts pour un guidage.
 
+#### Reprendre un trajet interrompu (`navigation/resume.ts`, alpha.133)
+
+Demande du 3 décembre 2026 : Android tue l'application passée derrière une
+autre, et au lancement suivant la navigation avait disparu.
+
+- **Pendant une navigation vers un lieu** — voiture, vélo, marche, transports ;
+  ni la course ni une trace suivie, qui n'ont pas de destination à retrouver —
+  son mode et sa destination sont écrits dans `osm-local:nav-resume`, l'heure
+  tenue à jour chaque minute et en quittant l'écran. **Ils en sont retirés
+  quand elle s'arrête ou arrive, l'application vivante** : ce qui s'y trouve
+  au lancement est donc un trajet coupé en route.
+- **Elle se propose, elle ne repart pas seule** (choix de l'utilisateur) :
+  « Reprendre la navigation vers … ? », au milieu de la carte (`ResumePrompt`),
+  si la coupure a moins de deux heures (`RESUME_MAX_AGE_MS`) et qu'on n'est pas
+  déjà à 150 m de la destination — fermée une fois garé, il n'y a rien à
+  reprendre. « Non » l'oublie pour de bon ; un autre départ aussi.
+- **« Reprendre » rouvre l'itinéraire dans le même mode et démarre dès que le
+  parcours est prêt** (`handleStartNavigation`, une minute au plus) : en
+  voiture, c'est donc l'écran de choix. Seule la destination est gardée, pas
+  les étapes intermédiaires.
+- **Le stockage de la WebView s'écrit avec quelques secondes de retard** : une
+  navigation tuée dans les cinq secondes qui suivent son départ peut ne pas se
+  proposer. Le scénario `reprise-trajet` attend six secondes avant de tuer
+  l'application — sans cela il échouait une fois sur deux, à tort.
+
 #### Navigation voiture (`src/navigation/car/`)
 
 Le guidage routier : un **choix d'itinéraire avant de partir**, puis

@@ -28,6 +28,8 @@ export type { TransitNavSession } from "./useTransitNavigation";
 export { TransitNavigationPanel } from "./TransitNavigationPanel";
 export { collapseTransitPanel } from "./transitPanel";
 export { StartNavigationButton } from "./StartNavigationButton";
+export { useResumeTrip, alreadyThere } from "./resume";
+export { ResumePrompt } from "./ResumePrompt";
 export { NavigationSettings } from "./NavigationSettings";
 export { ModesSettings } from "./ModesSettings";
 export { useRunModeEnabled } from "./settings";

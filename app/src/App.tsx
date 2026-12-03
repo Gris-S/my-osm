@@ -31,7 +31,7 @@ import { reverseGeocode } from "./services/geocode";
 // Navigation guidée pas à pas — voir `src/navigation/README.md`. Tout tient
 // dans ce dossier ; l'application ne fait que l'appeler, lui donner un parcours
 // et passer deux valeurs à la carte.
-import { CarNavigationPanel, NavigationPanel, TransitNavigationPanel, collapseTransitPanel, useCarEta, useRouteEvents, pathThrough, useCarNavigation, hasLiveEngine, withMargin, useNavigation, RunButton, RunPanel, useNavDockClearance, useNavBannerBottom, crampedLevel, useRunModeEnabled, useRunSession, useTransitNavigation } from "./navigation";
+import { CarNavigationPanel, NavigationPanel, TransitNavigationPanel, collapseTransitPanel, useCarEta, useRouteEvents, pathThrough, useCarNavigation, hasLiveEngine, withMargin, useNavigation, RunButton, RunPanel, useNavDockClearance, useNavBannerBottom, crampedLevel, useResumeTrip, alreadyThere, ResumePrompt, useRunModeEnabled, useRunSession, useTransitNavigation } from "./navigation";
 import { CONFIG } from "./config";
 import type { LonLat, Place, RouteStop } from "./types";
 import "./App.css";
@@ -511,6 +511,33 @@ export default function App() {
 
   /** Vrai pendant un guidage, à pied, en voiture comme en transports. */
   const guiding = navigation.active || carNav.active || transitNav.active || run.active;
+
+  // Reprendre un trajet interrompu (`navigation/resume.ts`) : tant qu'une
+  // navigation vers un lieu est en cours — pas arrivée, et pas une course ni
+  // une trace suivie, qui n'ont pas de destination à retrouver —, son mode et
+  // sa destination sont tenus à jour ; au lancement suivant, ils se proposent.
+  const lastStop = stops[stops.length - 1];
+  const underway =
+    (carNav.active && carNav.status !== "arrived") || (navigation.active && navigation.status !== "arrived") || transitNav.active;
+  const resume = useResumeTrip(underway && lastStop?.kind === "place" ? routeMode : null, underway && lastStop?.kind === "place" ? lastStop.place : null);
+  // « Reprendre » rouvre l'itinéraire, puis démarre dès que le parcours est
+  // prêt — une minute au plus : sans réseau, on ne part pas par surprise plus tard.
+  const resumeUntilRef = useRef(0);
+  const startNavigationRef = useLatest(handleStartNavigation);
+  useEffect(() => {
+    if (Date.now() > resumeUntilRef.current) return;
+    if (routeMode === "transit" ? !selectedJourney : !routePoints) return;
+    resumeUntilRef.current = 0;
+    startNavigationRef.current();
+  }, [routeMode, routePoints, selectedJourney, startNavigationRef]);
+  function handleResume() {
+    const trip = resume.offer;
+    if (!trip) return;
+    resume.dismiss();
+    resumeUntilRef.current = Date.now() + 60_000;
+    setRouteMode(trip.mode);
+    handleRouteTo(trip.place);
+  }
   // Fin d'une navigation : le panneau d'itinéraire revient, et l'on n'est plus
   // là où « Ma position » avait été relevée (`refreshCurrentLocation`).
   const wasGuidingRef = useRef(guiding);
@@ -725,6 +752,8 @@ export default function App() {
    * `src/navigation/`).
    */
   function handleStartNavigation() {
+    // Un autre départ répond à la question « reprendre ? » : elle ne reviendra pas après lui.
+    resume.dismiss();
     // En transports, c'est le trajet retenu qu'on suit — il porte ses horaires,
     // ses lignes et ses correspondances ; il n'y a pas de tracé à recalculer.
     if (routeMode === "transit") {
@@ -1170,6 +1199,10 @@ export default function App() {
         <p className="tour-notice" role="status">
           {tourNotice}
         </p>
+      )}
+
+      {resume.offer && !guiding && !itineraryOpen && !selectedPlace && geolocation.position && !alreadyThere(resume.offer, geolocation.position) && (
+        <ResumePrompt name={resume.offer.place.name} onResume={handleResume} onDismiss={resume.dismiss} />
       )}
 
       {!photoExpanded && !guiding && (

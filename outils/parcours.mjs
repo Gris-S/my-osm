@@ -3512,6 +3512,79 @@ const SCENARIOS = [
     },
   },
   {
+    id: "reprise-trajet",
+    titre: "Fermée en pleine navigation, l'application propose de reprendre au lancement suivant",
+    /**
+     * Demande du 3 décembre 2026. On part en voiture, on **tue** l'application
+     * (comme Android le fait derrière une autre), on la relance : la question
+     * « reprendre ? » doit paraître, « Non » doit la faire taire pour de bon,
+     * et « Reprendre » ramener à l'écran de choix du même trajet.
+     */
+    async executer() {
+      const relancer = async () => {
+        // Le stockage de la WebView s'écrit sur le disque avec quelques secondes
+        // de retard : tuée dans la seconde qui suit le départ, l'application
+        // perdait le relevé une fois sur deux (premier essai du scénario).
+        await dodo(6000);
+        adb("shell", "am", "force-stop", PAQUET);
+        await dodo(1500);
+        adb("shell", "am", "start", "-W", "-n", `${PAQUET}/.MainActivity`);
+        const fin = Date.now() + 30_000;
+        let pret = false;
+        while (!pret && Date.now() < fin) {
+          try {
+            if (ws?.readyState !== 1) {
+              rediriger();
+              await attacher();
+            }
+            pret = await js("!!window.__myosm?.map?.loaded?.()");
+          } catch { /* la WebView n'est pas encore là */ }
+          if (!pret) await dodo(200);
+        }
+        // Le téléphone est sur un bureau : on lui donne la position du départ,
+        // que l'application adopte en touchant « ma position ».
+        await positionSimulee(EVRY[1], EVRY[0]);
+        await cliquer(".locate-button");
+        return pret;
+      };
+      const releve = () => js("localStorage.getItem('osm-local:nav-resume')");
+      const partir = async () => {
+        const depart = await partirEnVoiture(EVRY, CORBEIL);
+        if (!depart) return false;
+        const ecrit = JSON.parse((await releve()) ?? "null");
+        return verifier("pendant la navigation, le trajet en cours est noté", ecrit?.mode === "driving" && Math.abs(ecrit.place.lon - CORBEIL[0]) < 0.001 && Math.abs(ecrit.place.lat - CORBEIL[1]) < 0.001,
+          ecrit ? `${ecrit.mode} → ${ecrit.place.lat}, ${ecrit.place.lon}` : "rien d'écrit");
+      };
+
+      // --- « Non »
+      await scene();
+      if (!(await partir())) return;
+      if (!verifier("l'application relancée redessine sa carte", await relancer())) return;
+      if (!verifier("au lancement, elle propose de reprendre", await attendre(".nav-resume", 20_000), (await texte(".nav-resume")) ?? "")) return;
+      verifier("la question nomme la destination, et rien ne se recouvre", /\S/.test(((await texte(".nav-resume p")) ?? "").replace(/Resume navigation to|\?/g, "")) && (await chevauchements()) === "",
+        `« ${await texte(".nav-resume p")} » — ${await chevauchements()}`);
+      capture("47-reprise-trajet");
+      await cliquer(".nav-resume-no");
+      await dodo(600);
+      verifier("« Non » retire la question et oublie le trajet", !(await js("!!document.querySelector('.nav-resume')")) && (await releve()) === null, String(await releve()));
+
+      // --- « Reprendre »
+      if (!(await partir())) return;
+      if (!verifier("l'application relancée redessine sa carte", await relancer())) return;
+      if (!verifier("au lancement, elle propose de reprendre", await attendre(".nav-resume", 20_000),
+        JSON.stringify({ ecrit: await releve(), panneau: await js("!!document.querySelector('.itinerary-panel')"), fiche: await js("!!document.querySelector('.sheet')") }))) return;
+      await cliquer(".nav-resume-yes");
+      const choix = await attendre(".car-choice-bar", 45_000);
+      verifier("« Reprendre » ramène à l'écran de choix du même trajet", choix && (await attendre(".route-choice-bubble", 40_000)), (await texte(".car-choice-bar")) ?? "pas d'écran de choix");
+      verifier("la question a disparu", !(await js("!!document.querySelector('.nav-resume')")));
+      await cliquer(".route-choice-bubble");
+      verifier("la navigation repart", await attendre(".car-banner", 25_000));
+      await arreterGuidage();
+      await dodo(800);
+      verifier("arrêtée à la main, il n'y a plus rien à reprendre", (await releve()) === null, String(await releve()));
+    },
+  },
+  {
     id: "arret-voiture",
     titre: "Ce qui redessine la carte, voiture à l'arrêt",
     /**
