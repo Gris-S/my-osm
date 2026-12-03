@@ -3636,6 +3636,101 @@ const SCENARIOS = [
   },
 
   {
+    id: "profil-demarrage",
+    titre: "Ce qui occupe le fil principal pendant un démarrage, fonction par fonction",
+    /**
+     * Mesure, pas vérification (3 décembre 2026). Le profileur de la WebView
+     * tourne pendant un rechargement ; on en tire le temps passé **dans**
+     * chaque fonction et **sous** chacune, avant que la carte soit dessinée
+     * puis dans les cinq secondes qui suivent. **À lancer sur une
+     * construction non minifiée** (`cd app && OSM_TARGET=apk npx vite build
+     * --minify false`, puis `cap sync` et `assembleDebug`) : minifiés, les noms
+     * ne disent rien.
+     */
+    async executer() {
+      await scene();
+      const brut = (method, params = {}) =>
+        new Promise((ok, ko) => {
+          const id = prochainId++;
+          const ecoute = (event) => {
+            const m = JSON.parse(event.data);
+            if (m.id !== id) return;
+            ws.removeEventListener("message", ecoute);
+            if (m.error) ko(new Error(`${method} : ${m.error.message}`));
+            else ok(m.result);
+          };
+          ws.addEventListener("message", ecoute);
+          ws.send(JSON.stringify({ id, method, params }));
+          setTimeout(() => ko(new Error(`${method} : pas de réponse`)), 90_000);
+        });
+      await brut("Profiler.enable");
+      await brut("Profiler.setSamplingInterval", { interval: 500 });
+      await brut("Profiler.start");
+      const lance = Date.now();
+      await brut("Page.reload");
+      let carte = 0;
+      const fin = Date.now() + 40_000;
+      while (!carte && Date.now() < fin) {
+        try {
+          // Chaque relecture des tuiles est notée dès que la carte existe :
+          // combien il y en a pendant le chargement, et ce que chacune coûte.
+          await js(`(()=>{const m=window.__myosm?.map;if(!m||m.__lectures)return false;m.__lectures=[];const q=m.querySourceFeatures.bind(m);
+            m.querySourceFeatures=(...a)=>{const t=performance.now();const r=q(...a);m.__lectures.push({a:Math.round(t),ms:+(performance.now()-t).toFixed(1),n:r.length});return r};return true})()`);
+          if (await js("!!window.__myosm?.map?.loaded?.()")) carte = Date.now() - lance;
+        } catch { /* la page se recharge */ }
+        if (!carte) await dodo(40);
+      }
+      if (!verifier("la carte se dessine après le rechargement", carte > 0, `${carte} ms`)) return;
+      const chargee = await js("Math.round(performance.now())");
+      await dodo(5000);
+      const lectures = (await js("window.__myosm.map.__lectures")) ?? [];
+      const avant = lectures.filter((l) => l.a <= chargee);
+      verifier("relectures des tuiles avant la carte dessinée", true,
+        `${avant.length} fois, ${Math.round(avant.reduce((s, l) => s + l.ms, 0))} ms dans MapLibre — ${avant.map((l) => `${l.a} ms : ${l.n} lieux en ${l.ms} ms`).join(" ; ")}`);
+      verifier("relectures dans les 5 s suivantes", true, `${lectures.length - avant.length} fois, ${Math.round(lectures.filter((l) => l.a > chargee).reduce((s, l) => s + l.ms, 0))} ms`);
+      const { profile } = await brut("Profiler.stop");
+      await brut("Profiler.disable");
+
+      // Temps propre par nœud, dans deux fenêtres : avant la carte, et les cinq secondes d'après.
+      const parId = new Map(profile.nodes.map((n) => [n.id, n]));
+      const parent = new Map();
+      for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+      const nom = (n) => `${n.callFrame.functionName || "(anonyme)"} @${(n.callFrame.url || "").split("/").pop().split("?")[0]}:${n.callFrame.lineNumber}`;
+      const repos = (n) => /^\((idle|program|root|garbage collector)\)$/.test(n.callFrame.functionName);
+      const fenetres = [{ titre: "avant la carte", de: 0, a: carte }, { titre: "les 5 s suivantes", de: carte, a: carte + 5000 }];
+      let t = (profile.startTime - profile.startTime) / 1000;
+      const propre = fenetres.map(() => new Map());
+      const dessous = fenetres.map(() => new Map());
+      const total = fenetres.map(() => 0);
+      profile.samples.forEach((id, i) => {
+        const dt = (profile.timeDeltas[i] ?? 0) / 1000;
+        t += dt;
+        const k = fenetres.findIndex((f) => t >= f.de && t < f.a);
+        const n = parId.get(id);
+        if (k < 0 || !n || repos(n)) return;
+        total[k] += dt;
+        propre[k].set(nom(n), (propre[k].get(nom(n)) ?? 0) + dt);
+        const vus = new Set();
+        for (let c = id; c !== undefined; c = parent.get(c)) {
+          const m = parId.get(c);
+          if (!m || repos(m)) continue;
+          const cle = nom(m);
+          if (vus.has(cle)) continue;
+          vus.add(cle);
+          dessous[k].set(cle, (dessous[k].get(cle) ?? 0) + dt);
+        }
+      });
+      const haut = (carte_, n) => [...carte_.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([cle, ms]) => `${Math.round(ms)} ms  ${cle}`);
+      fenetres.forEach((f, k) => {
+        verifier(`${f.titre} : fil principal occupé`, true, `${Math.round(total[k])} ms sur ${Math.round(f.a - f.de)} ms`);
+        console.log(`\n   — ${f.titre}, temps propre —\n      ` + haut(propre[k], 22).join("\n      "));
+        console.log(`\n   — ${f.titre}, temps sous la fonction —\n      ` + haut(dessous[k], 45).join("\n      "));
+      });
+      writeFileSync(join(SORTIE, "profil-demarrage.cpuprofile"), JSON.stringify(profile));
+    },
+  },
+
+  {
     id: "mesure-demarrage",
     titre: "Ce que coûte un démarrage à froid, jusqu'à la carte dessinée",
     /**

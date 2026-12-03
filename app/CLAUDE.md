@@ -4475,6 +4475,19 @@ avec le cas qui le déclenche dans son commentaire. Les règles qui en sortent :
 - **Mesuré, et laissé** : différer les panneaux (navigation, fiche, itinéraire)
   ne retirerait qu'environ 3 % du JavaScript de démarrage (2 Mo, dont MapLibre
   1,1 Mo) ; ce n'est pas là qu'est le temps de lancement.
+- **Mesuré, et laissé (3 décembre 2026)** : reporter après le premier affichage
+  le dictionnaire des marques, les vélos en direct et les lignes des arrêts.
+  L'idée était estimée à 250 ms ; le profil d'un démarrage sur le Pixel
+  (`outils/parcours.sh profil-demarrage`, construction **non minifiée**,
+  réglages de l'utilisateur) dit autre chose : avant que la carte soit
+  dessinée (1,4 à 2,0 s, fil principal occupé 480 à 880 ms), `buildDictionaries`
+  pèse **35 ms** et le calque en direct **29 ms** ; les lignes des arrêts ne
+  figurent pas dans le relevé. Soixante millisecondes, sous l'écart d'un
+  démarrage à l'autre : rien n'a été changé. Ce qui pèse est le rendu de
+  MapLibre (310 ms) et **les deux relectures des tuiles** (`collectTilePois`,
+  une centaine de millisecondes chacune, dont la moitié dans
+  `querySourceFeatures`) — déjà réduites à deux, et nécessaires pour montrer
+  les arrêts.
 
 ### Seconde vague du 2 décembre 2026 (alpha.126) — à ne pas défaire
 
