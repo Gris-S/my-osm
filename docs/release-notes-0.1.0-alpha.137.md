@@ -55,4 +55,4 @@ No new Docker image for this release; `ghcr.io/gris-s/my-osm:latest` stays at 0.
 
 ## File
 `MY-OSM-0.1.0-alpha.137.apk`
-SHA-256 `SHA_A_REMPLIR`
+SHA-256 `c2eecc2f9e84b4eda3a0d30a39891563ef304fe306e854d7a6b505b494fde2ae`
