@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FolderPlus, X } from "lucide-react";
 import type { Bookmarks } from "../hooks/useBookmarks";
-import type { Place } from "../types";
 import { useI18n } from "../i18n";
 import { useBackClose } from "../hooks/useBackClose";
 
@@ -12,21 +11,32 @@ import { useBackClose } from "../hooks/useBackClose";
 // Le nom est pré-rempli avec celui du lieu — on peut valider sans rien écrire —
 // et un dossier peut se créer sans quitter la fenêtre, faute de quoi il
 // faudrait renoncer à enregistrer pour aller le préparer ailleurs.
+//
+// Sert aussi à ranger un fichier GPX/KML/GeoJSON : pas de nom à donner (ses
+// points gardent les leurs), le dossier neuf prend le nom du fichier, et
+// `onSubmit` peut refuser un dossier en disant pourquoi.
 // ---------------------------------------------------------------------------
 
 interface SavePlaceDialogProps {
-  place: Place;
+  /** Le nom proposé ; `null` : pas de champ « Nom » (un fichier). */
+  name: string | null;
+  /** Le dossier où il est déjà rangé : le bouton dit alors « Déplacer ici ». */
+  savedFolderId?: string;
+  /** Le nom proposé pour un dossier neuf. */
+  newFolderName?: string;
   bookmarks: Bookmarks;
+  /** Range ; renvoie le message d'un refus, ou `null` si c'est fait. */
+  onSubmit: (folderId: string, name: string) => string | null;
   onClose: () => void;
 }
 
-export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogProps) {
+export function SavePlaceDialog({ name: proposed, savedFolderId, newFolderName = "", bookmarks, onSubmit, onClose }: SavePlaceDialogProps) {
   const { t } = useI18n();
-  const existing = bookmarks.findSaved(place.id);
-  const [name, setName] = useState(existing?.place.name ?? place.name);
-  const [folderId, setFolderId] = useState(existing?.folder.id ?? bookmarks.folders[0]?.id ?? "");
+  const [name, setName] = useState(proposed ?? "");
+  const [folderId, setFolderId] = useState(savedFolderId ?? bookmarks.folders[0]?.id ?? "");
   const [creating, setCreating] = useState(false);
-  const [newFolder, setNewFolder] = useState("");
+  const [newFolder, setNewFolder] = useState(newFolderName);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   useBackClose(true, onClose);
   useBackClose(creating, () => setCreating(false));
@@ -50,14 +60,16 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
   function confirmNewFolder() {
     const created = bookmarks.createFolder(newFolder);
     setFolderId(created);
+    setRefusal(null);
     setCreating(false);
     setNewFolder("");
   }
 
   function submit() {
     if (!folderId) return;
-    bookmarks.savePlace(folderId, place, name);
-    onClose();
+    const refused = onSubmit(folderId, name);
+    if (refused) setRefusal(refused);
+    else onClose();
   }
 
   return (
@@ -78,6 +90,7 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
           </button>
         </div>
 
+        {proposed !== null && (
         <label className="save-field">
           <span className="settings-field-label">{t("save.name")}</span>
           <input
@@ -86,9 +99,10 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            placeholder={place.name}
+            placeholder={proposed}
           />
         </label>
+        )}
 
         <div className="save-field">
           <span className="settings-field-label">{t("save.folder")}</span>
@@ -97,7 +111,10 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
               <button
                 key={folder.id}
                 className={`save-folder ${folder.id === folderId ? "is-active" : ""}`}
-                onClick={() => setFolderId(folder.id)}
+                onClick={() => {
+                  setFolderId(folder.id);
+                  setRefusal(null);
+                }}
                 role="radio"
                 aria-checked={folder.id === folderId}
               >
@@ -133,8 +150,13 @@ export function SavePlaceDialog({ place, bookmarks, onClose }: SavePlaceDialogPr
           )}
         </div>
 
-        <button className="save-submit" onClick={submit} disabled={!folderId}>
-          {existing ? t("save.move") : t("save.submit")}
+        {refusal && (
+          <p className="save-refusal" role="alert">
+            {refusal}
+          </p>
+        )}
+        <button className="save-submit" onClick={submit} disabled={!folderId || !!refusal}>
+          {savedFolderId ? t("save.move") : t("save.submit")}
         </button>
       </div>
     </div>

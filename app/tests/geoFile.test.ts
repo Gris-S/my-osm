@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { geoFileBounds, nearestOrder, parseGeoFile, thinTrack, tracksLength } from "../src/services/geoFile";
+import { geoFileBounds, joinTracks, nearestOrder, parseGeoFile, thinTrack, tracksLength } from "../src/services/geoFile";
 
 const GPX = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="essai" xmlns="http://www.topografix.com/GPX/1/1">
@@ -105,5 +105,14 @@ describe("garder une trace, ordonner des lieux", () => {
     const at = (name: string, lon: number) => ({ name, lon, lat: 48.8 });
     const order = nearestOrder({ lon: 2.0, lat: 48.8 }, [at("loin", 2.3), at("près", 2.01), at("milieu", 2.1)]);
     expect(order.map((p) => p.name)).toEqual(["près", "milieu", "loin"]);
+  });
+
+  it("ne fusionne deux traces que si l'une continue l'autre", () => {
+    const p = (lon: number) => ({ lon, lat: 48.8 });
+    const old = [[p(2.0), p(2.1)]];
+    expect(joinTracks(old, [[p(2.1001), p(2.2)]], 200)).toBe("after");
+    expect(joinTracks(old, [[p(1.9), p(2.0)]], 200)).toBe("before");
+    expect(joinTracks(old, [[p(2.5), p(2.6)]], 200)).toBeNull();
+    expect(joinTracks([], [[p(2.0), p(2.1)]], 200)).toBeNull();
   });
 });

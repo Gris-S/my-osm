@@ -115,6 +115,15 @@
   opacity: 0.5;
 }
 
+/* Un fichier refusé par un dossier (deux traces sans lien) : dit pourquoi,
+   juste au-dessus du bouton qu'il désactive. */
+.save-refusal {
+  margin: 0 0 10px;
+  color: var(--closed);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 /* Un lieu enregistré, dans la fiche : le bouton porte la couleur de son
    dossier, c'est ce qui rappelle où il est rangé. */
 .sheet-action-secondary.is-saved {

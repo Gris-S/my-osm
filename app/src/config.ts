@@ -668,6 +668,14 @@ export const CONFIG = {
   // (`BIKE_MAX_LOCATIONS`). 48 étapes + départ + arrivée = les 50 de TomTom.
   MAX_ROAD_WAYPOINTS: 48,
 
+  // Un fichier rangé dans un dossier qui a déjà une trace : on ne les fusionne
+  // que si l'une reprend à moins de cette distance de là où l'autre s'arrête
+  // (un parking, un refuge) ; au-delà, l'enregistrement est refusé.
+  TRACK_JOIN_MAX_METERS: 200,
+
+  // Mode Visite : un lieu à faire passe « fait » à cette distance, en route.
+  VISIT_DONE_METERS: 50,
+
   // Au-delà de ce nombre d'étapes, la liste cesse de s'allonger et défile sur
   // place : le panneau porte aussi les modes, le résultat et le détail du
   // trajet, et quinze lignes le pousseraient hors de l'écran.

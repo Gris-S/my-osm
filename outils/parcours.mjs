@@ -3920,6 +3920,186 @@ const SCENARIOS = [
       await dodo(1000);
     },
   },
+
+  // --- 9 décembre 2026 : import GPX dans un dossier, mode Visite, recherche de secours ---
+  {
+    id: "import-gpx-dossier",
+    titre: "Un GPX se range dans un dossier existant : accepté s'il prolonge sa trace, refusé sinon",
+    async executer() {
+      await scene();
+      const avant = await lire("osm-local:bookmarks");
+      const ligne = (a, b, n = 12) => Array.from({ length: n }, (_, k) => ({ lon: a[0] + ((b[0] - a[0]) * k) / (n - 1), lat: a[1] + ((b[1] - a[1]) * k) / (n - 1) }));
+      const gpx = (nom, pts) => `<?xml version="1.0"?><gpx version="1.1" creator="parcours"><trk><name>${nom}</name><trkseg>${pts
+        .map((p) => `<trkpt lat="${p.lat}" lon="${p.lon}"/>`).join("")}</trkseg></trk></gpx>`;
+      const dossier = { id: "essai-gpx", name: "Essai GPX", color: "#007aff", places: [], tracks: [ligne([2.35, 48.85], [2.355, 48.852])] };
+      await reglages({ "osm-local:bookmarks": JSON.stringify([{ id: "favoris", name: "Favorites", color: "#ff3b30", places: [] }, dossier]) });
+      await recharger();
+      await carteVers(2.355, 48.852, 14);
+      const ouvrirFichier = (nom, contenu) =>
+        js(`(()=>{const i=document.querySelector('input[type=file]');if(!i)return false;const d=new DataTransfer();
+          d.items.add(new File([${JSON.stringify(contenu)}],${JSON.stringify(nom)},{type:'application/gpx+xml'}));
+          i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+      const ranger = async () => {
+        if (!(await attendre(".geofile-save", 10_000))) return false;
+        await cliquer(".geofile-save");
+        if (!(await attendre(".save-folder", 6000))) return false;
+        await js(`(()=>{const b=[...document.querySelectorAll('.save-folder')].find(x=>/Essai GPX/.test(x.innerText));if(b)b.click();return !!b})()`);
+        await dodo(400);
+        await cliquer(".save-submit");
+        await dodo(1200);
+        return true;
+      };
+      const traces = async () => JSON.parse((await lire("osm-local:bookmarks")) ?? "[]").find((f) => f.id === "essai-gpx")?.tracks?.length ?? 0;
+
+      // 1. Une trace qui commence à ~20 m de la fin de celle du dossier : acceptée.
+      verifier("le fichier qui prolonge s'ouvre", await ouvrirFichier("suite.gpx", gpx("Suite", ligne([2.3552, 48.8521], [2.36, 48.854]))));
+      verifier("on peut le ranger dans « Essai GPX »", await ranger());
+      verifier("la fenêtre se referme (pas de refus)", !(await js("!!document.querySelector('.save-refusal, .save-submit')")));
+      const n1 = await traces();
+      verifier("le dossier a maintenant deux morceaux de trace", n1 === 2, String(n1));
+      capture("gpx-1-accepte");
+      await cliquer(".geofile-close");
+      await dodo(800);
+
+      // 2. Une trace à Lyon : refusée, avec un message, et le dossier intact.
+      await ouvrirFichier("lyon.gpx", gpx("Lyon", ligne([4.83, 45.76], [4.84, 45.765])));
+      await ranger();
+      const refus = await texte(".save-refusal");
+      verifier("un message de refus s'affiche", !!refus, refus ?? "");
+      verifier("le bouton Enregistrer est désactivé", await js("!!document.querySelector('.save-submit')?.disabled"));
+      verifier("le dossier n'a pas bougé", (await traces()) === 2);
+      capture("gpx-2-refuse");
+      await fermerModale();
+
+      await reglages({ "osm-local:bookmarks": avant });
+      await recharger();
+      verifier("les signets d'origine sont rendus", (await lire("osm-local:bookmarks")) === avant);
+    },
+  },
+  {
+    id: "visite",
+    titre: "Le mode Visite : liste, parcours optimisé, point suivant, « fait » à 50 m",
+    async executer() {
+      await scene();
+      const avant = await lire("osm-local:bookmarks");
+      const visiteAvant = await lire("osm-local:visit");
+      const lieux = [
+        { id: "v-bastille", name: "Bastille", lon: 2.3691, lat: 48.8532, group: null, savedAt: 1 },
+        { id: "v-vosges", name: "Place des Vosges", lon: 2.3655, lat: 48.8556, group: null, savedAt: 2 },
+        { id: "v-carnavalet", name: "Musée Carnavalet", lon: 2.3624, lat: 48.8574, group: null, savedAt: 3 },
+      ];
+      await reglages({
+        "osm-local:bookmarks": JSON.stringify([{ id: "favoris", name: "Favorites", color: "#ff3b30", places: [] }, { id: "essai-visite", name: "Essai visite", color: "#34c759", places: lieux }]),
+        "osm-local:visit": null,
+      });
+      await recharger();
+      // Une position qu'on peut déplacer : chaque abonnement relit `window.__pos`.
+      const poser = (lat, lon) =>
+        js(`(()=>{window.__pos={coords:{latitude:${lat},longitude:${lon},accuracy:5,heading:0,speed:1.2,altitude:null,altitudeAccuracy:null},timestamp:Date.now()};
+          const g=navigator.geolocation;if(!g.__mobile){g.__mobile=true;g.getCurrentPosition=(ok)=>ok({...window.__pos,timestamp:Date.now()});
+          g.watchPosition=(ok)=>{ok({...window.__pos,timestamp:Date.now()});return setInterval(()=>ok({...window.__pos,timestamp:Date.now()}),1000)};
+          g.clearWatch=(id)=>clearInterval(id)}return true})()`);
+      const ouvrirVisite = async () => {
+        await js("(()=>{const b=document.querySelector('.bookmarks-menu > button');if(b)b.click();return !!b})()");
+        if (!(await attendre(".bookmarks-panel", 8000))) return false;
+        await js(`(()=>{const f=[...document.querySelectorAll('.bookmark-folder')].find(x=>/Essai visite/.test(x.innerText));if(!f)return false;
+          if(!f.classList.contains('is-expanded'))f.querySelector('.bookmark-folder-name').click();return true})()`);
+        await dodo(600);
+        await js(`(()=>{const f=[...document.querySelectorAll('.bookmark-folder')].find(x=>/Essai visite/.test(x.innerText));const b=f?.querySelector('.is-launch');if(b)b.click();return !!b})()`);
+        return attendre(".visit-panel", 8000);
+      };
+      await poser(48.8545, 2.37);
+      await carteVers(2.367, 48.855, 15);
+
+      if (!verifier("le ▶ du dossier ouvre la visite", await ouvrirVisite())) return;
+      const lignes = await js("document.querySelectorAll('.visit-list li').length");
+      verifier("les trois lieux sont listés", lignes === 3, String(lignes));
+      capture("visite-1-liste");
+
+      // Parcours optimisé : ouvre le panneau d'itinéraire, ne part pas seul.
+      await cliquer(".visit-secondary");
+      verifier("le choix de la forme du parcours s'affiche", await attendre(".visit-tour", 5000));
+      verifier("un aperçu (lieux · distance) est donné", !!(await texte(".visit-preview")), (await texte(".visit-preview")) ?? "");
+      capture("visite-2-forme");
+      await cliquer(".visit-tour .visit-primary");
+      verifier("le panneau d'itinéraire s'ouvre", await attendre(".itinerary-panel", 10_000));
+      verifier("un itinéraire est calculé", await attendre(".itinerary-result", 30_000), (await texte(".itinerary-result")) ?? "");
+      verifier("pas de départ tout seul", !(await js("!!document.querySelector('.nav-stop')")));
+      capture("visite-3-parcours");
+
+      // Point suivant : navigation à pied vers le plus proche (Bastille, ~160 m).
+      await scene();
+      await poser(48.8545, 2.37);
+      if (!(await ouvrirVisite())) return verifier("la visite se rouvre", false);
+      await cliquer(".visit-panel .visit-primary");
+      verifier("la navigation part", await attendre(".nav-stop", 20_000));
+      verifier("la barre de visite s'affiche", await attendre(".visit-bar", 8000));
+      const cible = await texte(".visit-bar-target");
+      verifier("elle vise le plus proche, Bastille", /Bastille/.test(cible ?? ""), cible ?? "");
+      capture("visite-4-point-suivant");
+
+      // Arrivé à moins de 50 m : « fait », et la suite.
+      await poser(48.85322, 2.36912);
+      const fait = await attendreQue(`/"done":\\[[^\\]]*v-bastille/.test(localStorage.getItem('osm-local:visit')||'') || /Bastille[\\s\\S]*Done/.test(document.querySelector('.visit-panel')?.innerText||'')`, 20_000);
+      verifier("Bastille passe à « fait » tout seul", fait, (await lire("osm-local:visit")) ?? "");
+      await dodo(3000);
+      capture("visite-5-fait");
+      const ensuite = await texte(".visit-bar-target");
+      verifier("la visite enchaîne (ou propose) la suite", !/Bastille/.test(ensuite ?? "") || !!(await js("!!document.querySelector('.visit-panel')")), ensuite ?? "");
+
+      if (await js("!!document.querySelector('.visit-bar .is-finish')")) await cliquer(".visit-bar .is-finish");
+      await js("(()=>{const b=document.querySelector('.nav-stop');if(b)b.click();return true})()");
+      await dodo(1000);
+      await reglages({ "osm-local:bookmarks": avant, "osm-local:visit": visiteAvant });
+      await recharger();
+      verifier("les signets d'origine sont rendus", (await lire("osm-local:bookmarks")) === avant);
+    },
+  },
+  {
+    id: "recherche-secours",
+    titre: "Photon bloqué : Nominatim prend le relais à 3 s ; Entrée va droit à Nominatim",
+    async executer() {
+      await scene();
+      await positionSimulee(48.8532, 2.3691);
+      await carteVers(2.3691, 48.8532, 15);
+      // Toute requête native vers Photon reste sans réponse ; on note les adresses demandées.
+      const piege = (bloquer) =>
+        js(`(()=>{const cap=window.Capacitor;if(!cap)return false;window.__urls=[];window.__bloquePhoton=${bloquer};if(cap.__piege)return true;cap.__piege=true;
+          const vers=cap.toNative.bind(cap);cap.toNative=(p,m,o,r)=>{if(p==='CapacitorHttp'&&o&&o.url)window.__urls.push(o.url);return vers(p,m,o,r)};
+          // Photon passe par le fetch de la WebView : muet tant que la page ne l'annule pas.
+          const f=window.fetch.bind(window);window.fetch=(u,init)=>{const a=String(u&&u.url||u);window.__urls.push(a);
+          if(window.__bloquePhoton&&/photon/.test(a))return new Promise((_,ko)=>init?.signal?.addEventListener('abort',()=>ko(new DOMException('Annulé','AbortError'))));
+          return f(u,init)};return true})()`);
+      if (!verifier("le pont natif est piégé", await piege(true))) return;
+      const t0 = Date.now();
+      await saisir("Musée Carnavalet");
+      const vu = await attendreQue(`document.querySelectorAll('${LIEU}').length > 0`, 20_000);
+      const delai = Date.now() - t0;
+      const urls = await js("window.__urls");
+      verifier("Photon a bien été tenté", urls.some((u) => /photon/.test(u)), urls.join(" | ").slice(0, 160));
+      verifier("des lieux arrivent malgré Photon muet", vu, `${delai} ms`);
+      verifier("en moins de 10 s", vu && delai < 10_000, `${delai} ms`);
+      verifier("c'est Nominatim qui a répondu", urls.some((u) => /nominatim\.openstreetmap\.org\/search/.test(u)));
+      verifier("Carnavalet est dans la liste", /Carnavalet/i.test((await texte(".search-results")) ?? ""), ((await texte(".search-results")) ?? "").slice(0, 100));
+      capture("recherche-1-secours");
+
+      // Entrée : droit à Nominatim, sans attendre Photon — adresse hors de France.
+      await piege(true);
+      await saisir("Marienplatz München");
+      const t1 = Date.now();
+      await js("(()=>{const i=document.querySelector('input:not([type=file])');i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true})()");
+      const munich = await attendreQue(`[...document.querySelectorAll('${LIEU}')].some(e=>/Marienplatz|München|Munich/i.test(e.innerText))`, 15_000);
+      verifier("Entrée trouve Marienplatz à Munich", munich, `${Date.now() - t1} ms`);
+      verifier("par Nominatim", (await js("window.__urls")).some((u) => /nominatim\.openstreetmap\.org\/search/.test(u) && /Marienplatz/i.test(decodeURIComponent(u))));
+      capture("recherche-2-entree-munich");
+
+      // Photon rendu : la recherche ordinaire marche toujours.
+      await piege(false);
+      await saisir("Bastille");
+      verifier("sans blocage, la recherche normale répond", await attendreQue(`document.querySelectorAll('${LIEU}').length > 0`, 15_000));
+      await recharger();
+    },
+  },
 ];
 
 // --- L'exécution ------------------------------------------------------------

@@ -129,6 +129,24 @@ export function nearestOrder<T extends LonLat>(start: LonLat | null, places: T[]
   return ordered;
 }
 
+/**
+ * Ajoute une trace à celle d'un dossier, si l'une continue l'autre : la
+ * nouvelle part d'où l'ancienne s'arrête, ou finit là où elle commence. Le
+ * suivi de trace met tous les morceaux bout à bout (`followTrack`) : deux
+ * traces sans lien y seraient reliées par une ligne droite inventée, d'où
+ * `null` — l'enregistrement est alors refusé.
+ */
+export function joinTracks(old: LonLat[][], added: LonLat[][], maxMeters: number): "after" | "before" | null {
+  const oldStart = old[0]?.[0];
+  const oldEnd = old.at(-1)?.at(-1);
+  const newStart = added[0]?.[0];
+  const newEnd = added.at(-1)?.at(-1);
+  if (!oldStart || !oldEnd || !newStart || !newEnd) return null;
+  if (distance(oldEnd, newStart) <= maxMeters) return "after";
+  if (distance(newEnd, oldStart) <= maxMeters) return "before";
+  return null;
+}
+
 /** La longueur des traces, en mètres. */
 export function tracksLength(tracks: LonLat[][]): number {
   let total = 0;

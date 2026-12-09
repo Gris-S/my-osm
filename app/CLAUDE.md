@@ -314,6 +314,47 @@ Points à connaître avant d'y toucher :
   `data.geopf.fr` doit rester dans la règle de cache du Service Worker aux
   côtés d'`arcgisonline`, sinon la moitié de la vue repart sur le réseau.
 
+### Mode Visite (`src/visit/`, alpha.135)
+
+Demande du 9 décembre 2026, d'après la maquette « Mode Visite » du 15 octobre
+(`parcours/demo-visite/`, hors du dépôt). Le ▶ d'un dossier de « Lieux
+enregistrés » **sans trace** ouvre la visite (avec une trace, il ouvre
+toujours la trace). Il lançait auparavant un itinéraire par tous les lieux, le
+plus proche d'abord : c'est désormais « Parcours optimisé ».
+
+- **Chaque lieu est « à faire », « fait » ou « de côté »**, gardé par dossier
+  dans `osm-local:visit` (`useVisit`) d'une sortie à l'autre. « De côté » ne
+  compte plus pour « Point suivant » ni pour le parcours.
+- **« Point suivant »** : le plus proche des lieux à faire, navigation à pied
+  tout de suite. Toucher un lieu de la liste fait de même vers lui.
+- **« Parcours optimisé »** : `visitOrder` (`order.ts`, testé) — le plus proche
+  d'abord puis 2-opt, à vol d'oiseau et sans réseau. Trois formes : boucle (le
+  retour est un point **fixé au lancement**, « Point de départ » — « Ma
+  position » en arrivée suivrait le marcheur), fin libre, fin à un lieu du
+  dossier. Il ouvre le panneau d'itinéraire, qui donne la vraie durée ; il ne
+  part pas seul. Même plafond d'étapes que le reste (`maxWaypoints`).
+- **« Fait » se pose tout seul à 50 m** (`CONFIG.VISIT_DONE_METERS`), mais
+  seulement un plan lancé : ouvrir la visite depuis l'hôtel rangé dans le
+  dossier ne doit pas le cocher. La position est celle de la navigation quand
+  elle tourne (simulation comprise), sinon un `useNavPosition` ouvert le temps
+  de la visite — **seule importation de `src/navigation/` hors de son
+  `index.ts`**, avec `distance`.
+- **Pendant la navigation, une barre** « Vers … · Sauter · De côté · Terminer »
+  au-dessus de la barre du bas (`useNavDockClearance`) : en haut, elle tombait
+  sur le burger et la météo. Sauter et De côté arrêtent la navigation et
+  repartent vers la suite, depuis là où l'on est.
+- **Le lieu visé fait, l'itinéraire se referme** à la fin de la navigation et
+  la visite revient avec le suivant (sinon le panneau d'itinéraire rouvrait un
+  trajet vers un lieu déjà vu).
+- **Le départ automatique attend une seconde** (`resumeUntilRef`, commun avec
+  « Reprendre la navigation ») : parti pendant le cadrage du parcours, il
+  télescopait deux animations de MapLibre (`_onEaseFrame is not a function`,
+  à chaque fois en grand écran). Le bouton « Démarrer » n'avait pas ce défaut.
+- Vérifié le 9 décembre 2026 dans un navigateur sans écran, en 412 × 915 et en
+  1440 × 900 (19 contrôles, position simulée), puis sur le Pixel 8 le même jour
+  (scénarios `visite` et `import-gpx-dossier`, tous passés) — **pas encore
+  en vrai à pied**.
+
 ### Plateforme transport (`src/transport/`)
 
 **Chantier du 15 septembre 2026**, branche `plateforme-transport` : reproduire

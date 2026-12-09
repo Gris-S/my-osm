@@ -49,11 +49,18 @@ import { useWideLayout, WIDE_COLUMN_PX } from "./hooks/useWideLayout";
 import { openWebSearch } from "./services/webSearch";
 import { groupFromTags } from "./filters";
 import { OSM_CATEGORIES } from "./services/osmEdit";
-import { nearestOrder, parseGeoFile, thinTrack, type GeoFile, type GeoFilePoint } from "./services/geoFile";
+import { joinTracks, parseGeoFile, thinTrack, type GeoFile, type GeoFilePoint } from "./services/geoFile";
 import type { NavMode } from "./navigation/route";
 import type { BookmarkFolder } from "./hooks/useBookmarks";
 import { GeoFileCard } from "./components/GeoFileCard";
 import { GEOFILE_COLOR } from "./components/map/traces";
+// Le mode Visite (`src/visit/`) : un dossier de lieux devient une liste de visite.
+import { useVisit } from "./visit/useVisit";
+import { VisitBar, VisitPanel } from "./visit/VisitPanel";
+import { visitOrder, type VisitShape } from "./visit/order";
+import { useNavPosition } from "./navigation/useNavPosition";
+import { distance } from "./navigation/geo";
+import { maxWaypoints, type TravelMode } from "./config";
 import { LiveSheet, setChargersShown, setFuelLayerOn, type LiveItem, type LiveSearchRow } from "./live";
 
 // « + OSM » ne sert qu'à qui contribue, option éteinte par défaut : la fenêtre
@@ -79,6 +86,7 @@ export default function App() {
   // propre trajet — celui d'OSRM avec les manœuvres — parce qu'il le recalcule
   // quand on s'écarte du parcours.
   const navigation = useNavigation();
+  const visit = useVisit();
   // Le guidage en transports est une session à part : un piéton avance dans
   // l'espace, un voyageur avance dans l'horaire, et sous terre il n'y a pas de
   // position à suivre. Les deux ne sont jamais actives ensemble.
@@ -528,7 +536,12 @@ export default function App() {
     if (Date.now() > resumeUntilRef.current) return;
     if (routeMode === "transit" ? !selectedJourney : !routePoints) return;
     resumeUntilRef.current = 0;
-    startNavigationRef.current();
+    // Une seconde de plus, le temps que la carte finisse de cadrer le parcours :
+    // partir pendant ce cadrage télescopait deux animations de MapLibre
+    // (« _onEaseFrame is not a function », mesuré en grand écran le
+    // 9 décembre 2026 avec le départ du mode Visite). Pas de nettoyage : le
+    // départ est déjà décidé, un nouveau rendu ne doit pas l'annuler.
+    window.setTimeout(() => startNavigationRef.current(), 1000);
   }, [routeMode, routePoints, selectedJourney, startNavigationRef]);
   function handleResume() {
     const trip = resume.offer;
@@ -658,28 +671,41 @@ export default function App() {
   );
 
   /**
-   * Range le fichier dans « Lieux enregistrés » : ses points, et **sa trace
-   * s'il en a une** (allégée, `thinTrack`) — jamais une ligne inventée entre
-   * des points. Fermé ou effacé ailleurs, le fichier reste ainsi lançable
-   * depuis son dossier (▶).
+   * Range le fichier dans un dossier de « Lieux enregistrés », neuf ou déjà
+   * là : ses points, et **sa trace s'il en a une** (allégée, `thinTrack`) —
+   * jamais une ligne inventée entre des points. Fermé ou effacé ailleurs, le
+   * fichier reste ainsi lançable depuis son dossier (▶). Un dossier qui a
+   * déjà une trace ne prend la nouvelle que si l'une continue l'autre
+   * (`joinTracks`) ; sinon, refus et son message.
    */
-  function saveFile() {
-    if (!fileFile) return;
-    const tracks = fileFile.tracks.map((track) => thinTrack(track)).filter((track) => track.length > 1);
-    if (!filePins.length && !tracks.length) return;
-    const folderId = bookmarks.createFolder(fileFile.name);
+  const [fileToSave, setFileToSave] = useState(false);
+  function saveFile(folderId: string): string | null {
+    const folder = bookmarks.folders.find((candidate) => candidate.id === folderId);
+    if (!fileFile || !folder) return null;
+    let tracks = fileFile.tracks.map((track) => thinTrack(track)).filter((track) => track.length > 1);
+    let guidance = fileFile.guidance;
+    if (!filePins.length && !tracks.length) return null;
+    if (tracks.length && folder.tracks?.length) {
+      const side = joinTracks(folder.tracks, tracks, CONFIG.TRACK_JOIN_MAX_METERS);
+      if (!side) return t("geofile.notJoined", { folder: folder.name });
+      const oldGuidance = folder.guidance ?? [];
+      tracks = side === "after" ? [...folder.tracks, ...tracks] : [...tracks, ...folder.tracks];
+      guidance = side === "after" ? [...oldGuidance, ...guidance] : [...guidance, ...oldGuidance];
+    }
     for (const pin of filePins) {
       bookmarks.savePlace(folderId, { id: pin.id, name: pin.name, group: null, lon: pin.lon, lat: pin.lat }, pin.name);
     }
-    if (tracks.length) bookmarks.setFolderTracks(folderId, tracks, fileFile.guidance);
-    setOpened((current) => (current ? { ...current, savedIn: fileFile.name } : current));
+    if (tracks.length) bookmarks.setFolderTracks(folderId, tracks, guidance);
+    setOpened((current) => (current ? { ...current, savedIn: folder.name } : current));
+    return null;
   }
 
   /**
    * ▶ sur un dossier de « Lieux enregistrés » : le long de sa trace s'il en a
-   * une, sinon un itinéraire depuis ma position par tous ses lieux, le plus
-   * proche d'abord (`nearestOrder`). Au-delà de ce qu'un itinéraire accepte,
-   * les plus proches, et un mot le dit.
+   * une, sinon **le mode Visite** (`src/visit/`, demande du 9 décembre 2026,
+   * d'après la maquette du 15 octobre) : la liste de ses lieux, « Point
+   * suivant » et « Parcours optimisé ». Un parcours plus long que ce qu'un
+   * itinéraire accepte garde les plus proches, et un mot le dit.
    */
   const [tourNotice, setTourNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -698,20 +724,109 @@ export default function App() {
       });
       return;
     }
-    const ordered = nearestOrder(geolocation.position, folder.places);
-    const kept = ordered.slice(0, CONFIG.MAX_ROAD_WAYPOINTS + 1);
-    setStops([
-      { kind: "current" },
-      ...kept.map((place): RouteStop => ({
-        kind: "place",
-        place: { id: place.id, name: place.name, group: place.group, address: place.address, lon: place.lon, lat: place.lat },
-      })),
-    ]);
     setSelectedPlace(null);
-    setTourNotice(
-      kept.length < ordered.length ? t("tour.trimmed", { count: kept.length, total: ordered.length, max: CONFIG.MAX_ROAD_WAYPOINTS }) : null,
-    );
+    setOpened(null);
+    visit.open(folder.id);
   }
+
+  // La visite ouverte, et où l'on est : la position de la navigation quand
+  // elle tourne (elle porte aussi la simulation), sinon un suivi à part, ouvert
+  // le temps de la visite — `useGeolocation` ne relève qu'à la demande.
+  const visitFolder = visit.folderId ? (bookmarks.folders.find((folder) => folder.id === visit.folderId) ?? null) : null;
+  const visitWatch = useNavPosition(!!visitFolder && !navigation.active);
+  const visitHere: LonLat | null =
+    (navigation.active ? navigation.fix : carNav.active ? (carNav.map?.position ?? null) : null) ?? visitWatch.fix ?? geolocation.position;
+  // Un dossier supprimé ferme sa visite.
+  useEffect(() => {
+    if (visit.folderId && !visitFolder) visit.close();
+  }, [visit, visitFolder]);
+
+  /** Les lieux encore visés : à faire, et pas sautés pendant cette sortie. */
+  function visitRemaining(skipped: string[]) {
+    return (visitFolder?.places ?? []).filter((place) => visit.statusOf(place.id) === "todo" && !skipped.includes(place.id));
+  }
+
+  /**
+   * Ouvre l'itinéraire de la visite : vers un lieu (« Point suivant », un lieu
+   * touché dans la liste), ou par tous les lieux restants dans l'ordre de
+   * `visitOrder`. Pendant une navigation (« Sauter », « De côté »), celle-ci
+   * s'arrête et la nouvelle part dès que le parcours est prêt.
+   */
+  function launchVisit(kind: "next" | "tour", mode: TravelMode, shape: VisitShape, endId: string | null, skipped: string[], target?: string) {
+    if (!visitFolder) return;
+    const restart = guiding;
+    const remaining = visitRemaining(skipped);
+    const end = shape === "end" ? (visitFolder.places.find((place) => place.id === endId) ?? null) : null;
+    let ordered: SavedPlace[];
+    if (kind === "next") {
+      const chosen = remaining.find((place) => place.id === target);
+      const nearest = visitHere ? [...remaining].sort((a, b) => distance(visitHere, a) - distance(visitHere, b))[0] : remaining[0];
+      ordered = chosen ? [chosen] : nearest ? [nearest] : [];
+    } else {
+      const places = remaining.filter((place) => place.id !== end?.id);
+      ordered = visitOrder(visitHere ?? places[0] ?? visitFolder.places[0], places, shape, end ?? undefined);
+    }
+    if (!ordered.length) {
+      visit.setPlan(null);
+      if (restart) stopGuidance();
+      return;
+    }
+    // Le retour au départ est un point fixé maintenant : « Ma position » en
+    // arrivée suivrait le marcheur, et le tour finirait là où il est.
+    const back = shape === "loop" && kind === "tour" && visitHere ? { id: "visit/start", name: t("visit.start"), group: null, lon: visitHere.lon, lat: visitHere.lat } : null;
+    const finish = kind === "tour" ? (back ?? end) : null;
+    const room = maxWaypoints(mode) + 1 - (finish ? 1 : 0);
+    const kept = ordered.slice(0, room);
+    setTourNotice(kept.length < ordered.length ? t("tour.trimmed", { count: kept.length, total: ordered.length, max: maxWaypoints(mode) }) : null);
+    const asPlace = (place: { id: string; name: string; group: Place["group"]; address?: string; lon: number; lat: number }): RouteStop => ({
+      kind: "place",
+      place: { id: place.id, name: place.name, group: place.group, address: place.address, lon: place.lon, lat: place.lat },
+    });
+    visit.setPlan({ kind, mode, shape, endId, order: kept.map((place) => place.id), skipped });
+    if (restart) stopGuidance();
+    setRouteMode(mode);
+    setStops([{ kind: "current" }, ...kept.map(asPlace), ...(finish ? [asPlace(finish)] : [])]);
+    setSelectedPlace(null);
+    // « Point suivant » part tout de suite, comme le recalcul en route ; le
+    // parcours optimisé s'arrête au panneau, qui donne sa vraie durée.
+    if (kind === "next" || restart) resumeUntilRef.current = Date.now() + 60_000;
+  }
+
+  function stopGuidance() {
+    if (navigation.active) navigation.stop();
+    if (carNav.active) carNav.stop();
+    if (transitNav.active) transitNav.stop();
+  }
+
+  // Le lieu visé en ce moment : le premier du plan qui reste à faire.
+  const visitTargetId = visit.plan?.order.find((id) => visit.statusOf(id) === "todo" && !visit.plan?.skipped.includes(id)) ?? null;
+  const visitTarget = visitTargetId ? (visitFolder?.places.find((place) => place.id === visitTargetId) ?? null) : null;
+
+  // Arrivé à moins de `VISIT_DONE_METERS` d'un lieu à faire, en route : il
+  // passe « fait » tout seul. Seulement une fois parti (un plan lancé) — ouvrir
+  // la visite depuis l'hôtel, rangé dans le dossier, ne doit pas le cocher.
+  useEffect(() => {
+    if (!visitFolder || !visit.plan || !visitHere) return;
+    for (const place of visitFolder.places) {
+      if (visit.statusOf(place.id) === "todo" && distance(visitHere, place) <= CONFIG.VISIT_DONE_METERS) visit.setStatus(place.id, "done");
+    }
+  }, [visitFolder, visit, visitHere]);
+  // Plus rien de visé : le plan est fini. L'itinéraire vers un lieu déjà
+  // visité ne sert plus : il se referme à la fin de la navigation, et la visite
+  // revient avec le lieu suivant.
+  const closeAfterVisitRef = useRef(false);
+  useEffect(() => {
+    if (!visit.plan || visitTargetId) return;
+    visit.setPlan(null);
+    if (guiding) closeAfterVisitRef.current = true;
+    else handleCloseItinerary();
+  }, [visit, visitTargetId, guiding, handleCloseItinerary]);
+  useEffect(() => {
+    if (guiding || !closeAfterVisitRef.current) return;
+    closeAfterVisitRef.current = false;
+    handleCloseItinerary();
+  }, [guiding, handleCloseItinerary]);
+
   const launchFolderRef = useLatest(launchFolder);
   const onLaunchFolder = useCallback((folder: BookmarkFolder) => launchFolderRef.current(folder), [launchFolderRef]);
 
@@ -1185,7 +1300,7 @@ export default function App() {
           file={opened.file}
           error={opened.file ? null : opened.name}
           savedIn={opened.savedIn}
-          onSave={saveFile}
+          onSave={() => setFileToSave(true)}
           onFollow={
             opened.file?.tracks.length
               ? (mode) => followTrack(opened.file!.tracks, opened.file!.guidance, mode, opened.file!.name)
@@ -1199,6 +1314,36 @@ export default function App() {
         <p className="tour-notice" role="status">
           {tourNotice}
         </p>
+      )}
+
+      {visitFolder && !guiding && !itineraryOpen && !selectedPlace && !opened && !photoExpanded && (
+        <VisitPanel
+          folder={visitFolder}
+          visit={visit}
+          here={visitHere}
+          onGo={(placeId) => launchVisit("next", "walking", "free", null, [], placeId)}
+          onTour={(mode, shape, endId) => launchVisit("tour", mode, shape, endId, [])}
+          onClose={visit.close}
+        />
+      )}
+      {visitFolder && visit.plan && guiding && !run.active && (
+        <VisitBar
+          targetName={visitTarget?.name ?? null}
+          bottom={(navDockClearance || 96) + 12}
+          onSkip={() => {
+            const plan = visit.plan!;
+            launchVisit(plan.kind, plan.mode, plan.shape, plan.endId, visitTargetId ? [...plan.skipped, visitTargetId] : plan.skipped);
+          }}
+          onAside={() => {
+            const plan = visit.plan!;
+            if (visitTargetId) visit.setStatus(visitTargetId, "aside");
+            launchVisit(plan.kind, plan.mode, plan.shape, plan.endId, [...plan.skipped, ...(visitTargetId ? [visitTargetId] : [])]);
+          }}
+          onFinish={() => {
+            stopGuidance();
+            visit.close();
+          }}
+        />
       )}
 
       {resume.offer && !guiding && !itineraryOpen && !selectedPlace && geolocation.position && !alreadyThere(resume.offer, geolocation.position) && (
@@ -1290,7 +1435,26 @@ export default function App() {
       )}
 
       {placeToSave && (
-        <SavePlaceDialog place={placeToSave} bookmarks={bookmarks} onClose={() => setPlaceToSave(null)} />
+        <SavePlaceDialog
+          name={bookmarks.findSaved(placeToSave.id)?.place.name ?? placeToSave.name}
+          savedFolderId={bookmarks.findSaved(placeToSave.id)?.folder.id}
+          bookmarks={bookmarks}
+          onSubmit={(folderId, name) => {
+            bookmarks.savePlace(folderId, placeToSave, name);
+            return null;
+          }}
+          onClose={() => setPlaceToSave(null)}
+        />
+      )}
+
+      {fileToSave && fileFile && (
+        <SavePlaceDialog
+          name={null}
+          newFolderName={fileFile.name}
+          bookmarks={bookmarks}
+          onSubmit={(folderId) => saveFile(folderId)}
+          onClose={() => setFileToSave(false)}
+        />
       )}
 
       {placeToContribute && (

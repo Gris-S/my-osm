@@ -111,7 +111,7 @@ encore.
 - Voiture : trafic en direct sur le trajet, limitations de vitesse, voies à suivre, radars, prix des péages quand il est publié
 - Transports : passages en direct partout ([Transitous](https://transitous.org/)) et en Île-de-France (Île-de-France Mobilités) ; trajet suivi étape par étape, jusqu'à la sortie de station, avec une vibration forte avant l'arrêt où descendre — même écran éteint
 - Traces et lieux venus d'autres applications : ouvrir des fichiers **GPX, KML et GeoJSON**, suivre une trace virage par virage avec ses propres consignes, la garder dans ses lieux enregistrés
-- Un parcours par tous les lieux d'un dossier, le plus proche d'abord, depuis là où vous êtes
+- **Mode Visite** : un dossier de lieux devient une liste de visite (à faire, fait, de côté) — « Point suivant » vers le plus proche, coché tout seul à l'arrivée, ou un parcours optimisé (boucle, fin libre ou fin à un lieu) ; sauter un lieu en route recalcule la suite
 - Un mode course avec son graphe d'allure
 - Votre musique (n'importe quel lecteur) pilotable pendant la navigation
 - Marches et courses gardées sur l'appareil avec tracé et dénivelé, aussi longtemps que vous le choisissez — ou pas du tout

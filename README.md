@@ -110,7 +110,7 @@ It is **alpha** software: it works, it is used daily, and it still changes.
 - Driving: live traffic on your route, speed limits, lane guidance, speed-camera warnings, toll prices where published
 - Transit: live departures worldwide ([Transitous](https://transitous.org/)) and in the Paris region (Île-de-France Mobilités); journeys followed step by step, down to the station exit, with a strong vibration before your stop — even with the screen off
 - Tracks and places from other apps: open **GPX, KML and GeoJSON** files, follow a track turn by turn with its own instructions, keep it in your saved places
-- A route through a whole folder of saved places, nearest first, from where you are
+- **Visit mode**: a folder of places becomes a visit list (to do, done, set aside) — "Next place" to the nearest one, ticked automatically on arrival, or an optimised route (loop, end anywhere or end at a place); skipping a place on the way recomputes the rest
 - A running mode with its own pace chart
 - Your music (any player) controllable during navigation
 - Walks and runs kept on the device with track and elevation, for as long as you choose — or not at all
