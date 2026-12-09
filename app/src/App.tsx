@@ -57,7 +57,7 @@ import { GEOFILE_COLOR } from "./components/map/traces";
 // Le mode Visite (`src/visit/`) : un dossier de lieux devient une liste de visite.
 import { useVisit } from "./visit/useVisit";
 import { VisitBar, VisitPanel } from "./visit/VisitPanel";
-import { visitOrder, type VisitShape } from "./visit/order";
+import { secondsToNextStop, visitOrder, type VisitShape } from "./visit/order";
 import { useNavPosition } from "./navigation/useNavPosition";
 import { distance } from "./navigation/geo";
 import { maxWaypoints, type TravelMode } from "./config";
@@ -801,6 +801,31 @@ export default function App() {
   // Le lieu visé en ce moment : le premier du plan qui reste à faire.
   const visitTargetId = visit.plan?.order.find((id) => visit.statusOf(id) === "todo" && !visit.plan?.skipped.includes(id)) ?? null;
   const visitTarget = visitTargetId ? (visitFolder?.places.find((place) => place.id === visitTargetId) ?? null) : null;
+  // La carte « étape » : le rang compte les lieux faits parmi ceux qui ne sont pas de côté.
+  const visitCounted = (visitFolder?.places ?? []).filter((place) => visit.statusOf(place.id) !== "aside");
+  const visitStep = visitTarget
+    ? { no: visitCounted.filter((place) => visit.statusOf(place.id) === "done").length + 1, count: visitCounted.length }
+    : null;
+  // Les suivants : l'ordre du parcours optimisé, sinon les plus proches du lieu visé.
+  const visitThen = !visitTarget || !visit.plan
+    ? []
+    : (visit.plan.kind === "tour"
+        ? visit.plan.order.slice(visit.plan.order.indexOf(visitTarget.id) + 1).flatMap((id) => {
+            const place = visitFolder?.places.find((candidate) => candidate.id === id);
+            return place && visit.statusOf(id) === "todo" && !visit.plan!.skipped.includes(id) ? [place] : [];
+          })
+        : visitRemaining(visit.plan.skipped)
+            .filter((place) => place.id !== visitTarget.id)
+            .sort((a, b) => distance(visitTarget, a) - distance(visitTarget, b))
+      )
+        .slice(0, 2)
+        .map((place) => place.name);
+  const visitSeconds =
+    navigation.active && navigation.route && navigation.progress
+      ? secondsToNextStop(navigation.route.steps, navigation.progress.traveledMeters, navigation.progress.remainingSeconds)
+      : carNav.active && carNav.route && carNav.progress
+        ? secondsToNextStop(carNav.route.steps, carNav.progress.traveledMeters, carNav.progress.remainingSeconds)
+        : null;
 
   // Arrivé à moins de `VISIT_DONE_METERS` d'un lieu à faire, en route : il
   // passe « fait » tout seul. Seulement une fois parti (un plan lancé) — ouvrir
@@ -1329,6 +1354,9 @@ export default function App() {
       {visitFolder && visit.plan && guiding && !run.active && (
         <VisitBar
           targetName={visitTarget?.name ?? null}
+          step={visitStep}
+          seconds={visitSeconds}
+          then={visitThen}
           bottom={(navDockClearance || 96) + 12}
           onSkip={() => {
             const plan = visit.plan!;

@@ -47,3 +47,20 @@ export function tourLength(points: LonLat[]): number {
   for (let i = 1; i < points.length; i++) total += distance(points[i - 1], points[i]);
   return total;
 }
+
+/**
+ * Le temps jusqu'au **prochain** lieu d'un trajet à plusieurs arrêts : le temps
+ * restant de la navigation, au prorata de la distance jusqu'à la prochaine
+ * arrivée intermédiaire (`maneuver.waypoint`), sinon jusqu'à la fin. Au
+ * prorata parce que les étapes de la voiture n'ont pas de durée chacune.
+ */
+export function secondsToNextStop(
+  steps: readonly { atMeters: number; maneuver: { waypoint: number | null } }[],
+  traveledMeters: number,
+  remainingSeconds: number,
+): number {
+  const end = steps.at(-1)?.atMeters ?? 0;
+  const next = steps.find((step) => step.maneuver.waypoint !== null && step.atMeters > traveledMeters)?.atMeters ?? end;
+  const left = end - traveledMeters;
+  return left > 0 ? (remainingSeconds * Math.max(0, next - traveledMeters)) / left : remainingSeconds;
+}

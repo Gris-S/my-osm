@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tourLength, visitOrder } from "../src/visit/order";
+import { secondsToNextStop, tourLength, visitOrder } from "../src/visit/order";
 
 const p = (name: string, lon: number, lat = 48.8) => ({ name, lon, lat });
 
@@ -26,5 +26,20 @@ describe("ordre de visite", () => {
     const places = Array.from({ length: 30 }, (_, i) => p(`l${i}`, 2 + ((i * 37) % 30) / 300, 48.8 + ((i * 11) % 30) / 300));
     const order = visitOrder(p("d", 2.05, 48.85), places, "loop");
     expect(new Set(order.map((x) => x.name)).size).toBe(30);
+  });
+});
+
+describe("temps jusqu'au prochain lieu", () => {
+  const steps = [
+    { atMeters: 0, maneuver: { waypoint: null } },
+    { atMeters: 400, maneuver: { waypoint: 1 } },
+    { atMeters: 1000, maneuver: { waypoint: null } },
+  ];
+  it("s'arrête à la prochaine arrivée intermédiaire", () => {
+    // 1 000 m restants en 600 s ; le premier lieu est à 400 m.
+    expect(secondsToNextStop(steps, 0, 600)).toBe(240);
+  });
+  it("vise la fin une fois le dernier lieu intermédiaire passé", () => {
+    expect(secondsToNextStop(steps, 500, 300)).toBe(300);
   });
 });

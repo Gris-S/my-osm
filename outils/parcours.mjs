@@ -4036,6 +4036,13 @@ const SCENARIOS = [
       verifier("la barre de visite s'affiche", await attendre(".visit-bar", 8000));
       const cible = await texte(".visit-bar-target");
       verifier("elle vise le plus proche, Bastille", /Bastille/.test(cible ?? ""), cible ?? "");
+      // La carte « étape » (alpha.136) : rang, temps jusqu'au lieu, les suivants.
+      const etape = await texte(".visit-bar-step");
+      verifier("la carte dit « étape 1/3 »", /1\/3/.test(etape ?? ""), etape ?? "");
+      verifier("avec un temps jusqu'à Bastille", /\d+ min · Bastille/.test(cible ?? ""), cible ?? "");
+      const suite = await texte(".visit-bar-then");
+      verifier("puis les deux lieux suivants", /Vosges/.test(suite ?? "") && /Carnavalet/.test(suite ?? ""), suite ?? "");
+      verifier("la flèche de direction reste en haut", await js("!!document.querySelector('.nav-banner, .nav-instruction, .nav-maneuver')"));
       capture("visite-4-point-suivant");
 
       // Arrivé à moins de 50 m : « fait », et la suite.

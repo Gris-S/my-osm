@@ -339,7 +339,10 @@ plus proche d'abord : c'est désormais « Parcours optimisé ».
   elle tourne (simulation comprise), sinon un `useNavPosition` ouvert le temps
   de la visite — **seule importation de `src/navigation/` hors de son
   `index.ts`**, avec `distance`.
-- **Pendant la navigation, une barre** « Vers … · Sauter · De côté · Terminer »
+- **Pendant la navigation, la carte « étape »** (alpha.136, proto `parcours/proto-etape`) :
+  « étape 2/4 », « 9 min · lieu » (`secondsToNextStop` : au prorata de la distance
+  jusqu'à la prochaine arrivée intermédiaire), « puis » deux suivants, puis
+  « Sauter · De côté · Terminer »
   au-dessus de la barre du bas (`useNavDockClearance`) : en haut, elle tombait
   sur le burger et la météo. Sauter et De côté arrêtent la navigation et
   repartent vers la suite, depuis là où l'on est.

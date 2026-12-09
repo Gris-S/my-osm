@@ -181,6 +181,12 @@ export function VisitPanel({ folder, visit, here, onGo, onTour, onClose }: Visit
 
 interface VisitBarProps {
   targetName: string | null;
+  /** Le rang du lieu visé parmi ceux de la visite (hors « de côté »), et leur nombre. */
+  step: { no: number; count: number } | null;
+  /** Le temps jusqu'au lieu visé, en secondes ; `null` tant que la navigation ne le sait pas. */
+  seconds: number | null;
+  /** Les lieux d'après, dans l'ordre (deux au plus). */
+  then: string[];
   /** La hauteur occupée par la barre du bas de la navigation, en pixels. */
   bottom: number;
   onSkip: () => void;
@@ -188,12 +194,34 @@ interface VisitBarProps {
   onFinish: () => void;
 }
 
-/** Pendant la navigation d'une visite : sauter le lieu visé, le mettre de côté, ou finir. */
-export function VisitBar({ targetName, bottom, onSkip, onAside, onFinish }: VisitBarProps) {
+/**
+ * Pendant la navigation d'une visite, la carte « étape » de la maquette du
+ * 15 octobre : rang, temps jusqu'au lieu visé, les suivants ; puis sauter le
+ * lieu, le mettre de côté, ou finir. En bas : le bandeau du haut reste aux
+ * consignes de direction (choix du 9 décembre 2026, proto `parcours/proto-etape`).
+ */
+export function VisitBar({ targetName, step, seconds, then, bottom, onSkip, onAside, onFinish }: VisitBarProps) {
   const { t } = useI18n();
   return (
     <div className="visit-bar" role="group" aria-label={t("visit.barLabel")} style={{ bottom }}>
-      {targetName && <span className="visit-bar-target">{t("visit.heading", { name: targetName })}</span>}
+      {targetName && (
+        <div className="visit-bar-head">
+          {step && (
+            <div className="visit-bar-step">
+              <small>{t("visit.step")}</small>
+              <strong>
+                {step.no}/{step.count}
+              </strong>
+            </div>
+          )}
+          <div className="visit-bar-text">
+            <span className="visit-bar-target">
+              {seconds !== null ? t("visit.minutesTo", { min: Math.max(1, Math.round(seconds / 60)), name: targetName }) : t("visit.heading", { name: targetName })}
+            </span>
+            {then.length > 0 && <span className="visit-bar-then">{t("visit.then", { names: then.join(", ") })}</span>}
+          </div>
+        </div>
+      )}
       <div className="visit-bar-actions">
         <button onClick={onSkip}>{t("visit.skip")}</button>
         <button onClick={onAside}>{t("visit.aside")}</button>
