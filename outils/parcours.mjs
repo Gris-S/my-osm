@@ -4034,12 +4034,14 @@ const SCENARIOS = [
       await cliquer(".visit-panel .visit-primary");
       verifier("la navigation part", await attendre(".nav-stop", 20_000));
       verifier("la barre de visite s'affiche", await attendre(".visit-bar", 8000));
+      // Le temps n'apparaît qu'avec la première position sur le tracé : « Vers … » d'ici là.
+      const tempsVu = await attendreQue("/\\d+ min/.test(document.querySelector('.visit-bar-target')?.innerText||'')", 10_000);
       const cible = await texte(".visit-bar-target");
       verifier("elle vise le plus proche, Bastille", /Bastille/.test(cible ?? ""), cible ?? "");
       // La carte « étape » (alpha.136) : rang, temps jusqu'au lieu, les suivants.
       const etape = await texte(".visit-bar-step");
       verifier("la carte dit « étape 1/3 »", /1\/3/.test(etape ?? ""), etape ?? "");
-      verifier("avec un temps jusqu'à Bastille", /\d+ min · Bastille/.test(cible ?? ""), cible ?? "");
+      verifier("avec un temps jusqu'à Bastille (10 s au plus)", tempsVu && /\d+ min · Bastille/.test(cible ?? ""), cible ?? "");
       const suite = await texte(".visit-bar-then");
       verifier("puis les deux lieux suivants", /Vosges/.test(suite ?? "") && /Carnavalet/.test(suite ?? ""), suite ?? "");
       verifier("la flèche de direction reste en haut", await js("!!document.querySelector('.nav-banner, .nav-instruction, .nav-maneuver')"));
