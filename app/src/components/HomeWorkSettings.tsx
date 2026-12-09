@@ -69,7 +69,7 @@ function AddressPicker({ onPick, onCancel }: { onPick: (place: Place) => void; o
   // Le geste retour annule la saisie, sans refermer les paramètres.
   useBackClose(true, onCancel);
   const [query, setQuery] = useState("");
-  const { results, loading } = usePlaceSearch(query);
+  const { results, loading, submit } = usePlaceSearch(query);
   const typed = query.trim().length >= 3;
 
   return (
@@ -81,6 +81,7 @@ function AddressPicker({ onPick, onCancel }: { onPick: (place: Place) => void; o
         placeholder={t("settings.homeWork.search")}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
+          if (event.key === "Enter") submit();
           if (event.key !== "Escape") return;
           // Échap annule la saisie, sans refermer toute la fenêtre des paramètres.
           event.stopPropagation();

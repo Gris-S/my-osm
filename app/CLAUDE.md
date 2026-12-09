@@ -2459,8 +2459,22 @@ clé commerciale), **monde entier**. Mesuré avant : Photon répond en ~1 s (3 �
   ou début d'au moins la moitié du nom (« gare » ne propose pas « GarentaDAY »).
 - **Le Service Worker ne précharge pas les catégories** (`search-categories-*`
   dans `globIgnores`) : une langue se met en cache quand elle sert.
-- **Écartés, à ne pas reprendre** : Nominatim (sa politique interdit la
-  recherche pendant la frappe) ; les instances Photon de bénévoles (des
+- **Photon a 3 s, puis Nominatim prend le relais** (alpha.135, 9 décembre 2026,
+  `SEARCH_PHOTON_TIMEOUT_MS`, `tests/searchFallback.test.ts`). Ce jour-là,
+  l'instance publique de Photon mettait ~48 s par recherche (« paris » compris)
+  et la barre attendait d'autant : aucun délai, et le repli — la BAN — ne
+  servait qu'en cas d'**échec** et ne connaît que la France (adresse à Munich
+  introuvable). Chaîne désormais : Photon (3 s) → Nominatim (5 s, monde entier,
+  commerces compris, donc pas `degraded`) → BAN → zones téléchargées.
+  **La touche Entrée** (barre, champs d'itinéraire, Maison/Travail ;
+  `submit` d'`usePlaceSearch`) va droit à Nominatim, sauf si Photon a déjà
+  rendu des lieux pour cette saisie ; si Nominatim échoue ou ne trouve rien,
+  retour au chemin habituel (demande explicite). Nominatim passe par
+  `osmFetch` (il **refuse** un client sans identité : 403 mesuré depuis Node,
+  réponse avec `MY-OSM/…`) et par le tour partagé `nominatimTurn`.
+- **Écartés, à ne pas reprendre** : Nominatim **pendant la frappe** (sa
+  politique l'interdit — il ne sert qu'au délai dépassé et à Entrée, une
+  requête par saisie) ; les instances Photon de bénévoles (des
   inconnus recevraient saisies et positions — contraire à la promesse de
   l'application) ; les géocodeurs commerciaux (refus explicite).
 

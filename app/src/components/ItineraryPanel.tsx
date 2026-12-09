@@ -377,7 +377,7 @@ function PlacePicker({
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const { results, loading } = usePlaceSearch(query, near);
+  const { results, loading, submit } = usePlaceSearch(query, near);
   // Comme la barre de recherche : un seul « Châtelet » pour ses quais, accès et
   // arrêts de bus, la station en tête, et son pictogramme. La liste brute en
   // alignait une dizaine, tous sous la même épingle (constaté le 14 octobre 2026).
@@ -425,7 +425,7 @@ function PlacePicker({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={assigning ? t("itinerary.rolePlaceholder") : placeholder}
-          onKeyDown={(e) => e.key === "Escape" && onCancel()}
+          onKeyDown={(e) => (e.key === "Escape" ? onCancel() : e.key === "Enter" && submit())}
         />
         <button onClick={onCancel} aria-label={t("itinerary.cancel")}>
           <X size={14} />

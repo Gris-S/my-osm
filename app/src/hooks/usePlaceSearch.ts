@@ -80,6 +80,9 @@ export function usePlaceSearch(query: string, near?: LonLat, { followMap = false
   }, [query, typed, nearLon, nearLat, followMap, dict]);
   const [remote, setRemote] = useState<Remote | null>(null);
   const [around, setAround] = useState<{ query: string; places: Place[] } | null>(null);
+  // La saisie validée à la touche Entrée : elle part tout de suite vers Nominatim.
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const direct = typed && submitted === query;
 
   useEffect(() => {
     if (!instant) return;
@@ -92,14 +95,15 @@ export function usePlaceSearch(query: string, near?: LonLat, { followMap = false
     const controller = new AbortController();
     const exact = category?.exact ? category : null;
     const key = [query.trim().toLowerCase(), focus.lat.toFixed(2), focus.lon.toFixed(2), Math.round(focus.zoom), exact?.value ?? ""].join("|");
-    const hit = cached(key);
+    // Validée, la saisie repart vers Nominatim même si Photon l'avait laissée sans réponse en mémoire.
+    const hit = direct ? null : cached(key);
     const timer = window.setTimeout(
       async () => {
         if (hit) {
           setRemote({ query, places: hit, degraded: false });
         } else {
           try {
-            const { places, degraded } = await searchPlacesDetailed(query, focus, controller.signal, { zoom: focus.zoom, category: exact });
+            const { places, degraded } = await searchPlacesDetailed(query, focus, controller.signal, { zoom: focus.zoom, category: exact, direct });
             if (controller.signal.aborted) return;
             if (!degraded) store(key, places);
             setRemote({ query, places, degraded });
@@ -116,13 +120,13 @@ export function usePlaceSearch(query: string, near?: LonLat, { followMap = false
           );
         }
       },
-      hit ? 0 : CONFIG.SEARCH_DEBOUNCE_MS
+      hit || direct ? 0 : CONFIG.SEARCH_DEBOUNCE_MS
     );
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [instant, query]);
+  }, [instant, query, direct]);
 
   const results = useMemo(() => {
     if (!instant) return [];
@@ -147,5 +151,12 @@ export function usePlaceSearch(query: string, near?: LonLat, { followMap = false
     degraded: typed && remote?.query === query && remote.degraded,
     /** Catégories et enseignes connues (`search/dictionaries.ts`), `null` tant qu'elles chargent. */
     dictionaries: dict,
+    /**
+     * Touche Entrée : interroge Nominatim sans attendre Photon — sauf si Photon a
+     * déjà répondu à cette saisie avec des lieux.
+     */
+    submit: () => {
+      if (typed && (remote?.query !== query || remote.degraded || remote.places.length === 0)) setSubmitted(query);
+    },
   };
 }

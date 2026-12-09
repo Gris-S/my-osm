@@ -4,7 +4,9 @@ import { groupFromTags } from "../filters";
 import { searchOffline } from "./offline";
 import { t } from "../i18n";
 import { cleanAddress } from "./webPlace";
-import { hasNativeRescue, rescuedFetch } from "./native";
+import { hasNativeRescue, osmFetch, rescuedFetch } from "./native";
+import { nominatimTurn } from "./nominatim";
+import { anySignal, timeoutSignal } from "../utils/signals";
 import { normalizeText } from "../search/textMatch";
 
 interface PhotonFeature {
@@ -112,6 +114,77 @@ export function matchesBrand(name: string, normalizedQuery: string): boolean {
   return false;
 }
 
+interface NominatimItem {
+  osm_type?: string;
+  osm_id: number;
+  lat: string;
+  lon: string;
+  name?: string;
+  category?: string;
+  type?: string;
+  address?: Record<string, string | undefined>;
+}
+
+/**
+ * Un résultat de Nominatim (`format=jsonv2`) mis à la forme de Photon : le même
+ * `toPlace` le lit, et ses arrêts, catégories et identifiants OSM sont reconnus
+ * comme les autres — une fiche ouverte depuis là retrouve ses horaires.
+ */
+export function nominatimToPlace(item: NominatimItem): Place {
+  const a = item.address ?? {};
+  return toPlace({
+    geometry: { coordinates: [Number(item.lon), Number(item.lat)] },
+    properties: {
+      osm_id: item.osm_id,
+      osm_type: item.osm_type?.[0],
+      name: item.name || undefined,
+      street: a.road ?? a.pedestrian ?? a.footway,
+      housenumber: a.house_number,
+      postcode: a.postcode,
+      city: a.city ?? a.town ?? a.village ?? a.municipality,
+      osm_key: item.category,
+      osm_value: item.type,
+    },
+  });
+}
+
+/**
+ * La recherche de secours, monde entier (9 décembre 2026 : Photon mettait
+ * ~48 s, et une adresse à Munich n'avait aucun repli — la BAN ne connaît que la
+ * France). **Une requête par saisie abandonnée ou validée, jamais par lettre** :
+ * la politique de Nominatim interdit la recherche pendant la frappe. Passe par
+ * `osmFetch`, qui nomme l'application dans l'APK.
+ */
+async function searchNominatim(query: string, near: LonLat, signal?: AbortSignal): Promise<Place[]> {
+  const url = new URL(CONFIG.NOMINATIM_SEARCH_URL);
+  url.searchParams.set("q", query);
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("addressdetails", "1");
+  url.searchParams.set("limit", "10");
+  url.searchParams.set("accept-language", "fr");
+  // Une préférence pour les alentours (±0,5°), pas une limite : `bounded` reste à 0.
+  url.searchParams.set(
+    "viewbox",
+    [near.lon - 0.5, near.lat + 0.5, near.lon + 0.5, near.lat - 0.5].map((v) => v.toFixed(4)).join(",")
+  );
+  await nominatimTurn(signal);
+  const res = await osmFetch(url, { signal: anySignal([signal, timeoutSignal(CONFIG.SEARCH_NOMINATIM_TIMEOUT_MS)]) });
+  if (!res.ok) throw new Error(`Recherche Nominatim échouée (${res.status})`);
+  return ((await res.json()) as NominatimItem[]).map(nominatimToPlace);
+}
+
+/** Nominatim, ou `null` s'il échoue ou ne trouve rien. Une annulation remonte telle quelle. */
+async function tryNominatim(query: string, near: LonLat, signal?: AbortSignal): Promise<Place[] | null> {
+  try {
+    const places = await searchNominatim(query, near, signal);
+    return places.length ? places : null;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    console.warn("[recherche] Nominatim sans réponse :", error);
+    return null;
+  }
+}
+
 interface BanFeature {
   geometry: { coordinates: [number, number] };
   properties: { id?: string; label?: string; name?: string; postcode?: string; city?: string; type?: string; score?: number };
@@ -214,6 +287,11 @@ export interface SearchBias {
   zoom?: number;
   /** La saisie est une catégorie (« pharmacie ») : seuls ses lieux, les plus proches. */
   category?: { key: string; value: string } | null;
+  /**
+   * La saisie est validée (touche Entrée) : Nominatim d'abord, puis, s'il
+   * échoue ou ne trouve rien, le chemin habituel (Photon, BAN, zones).
+   */
+  direct?: boolean;
 }
 
 /**
@@ -265,8 +343,16 @@ export async function searchPlacesDetailed(
     return { places: await searchOffline(query), degraded: false };
   }
 
+  if (bias.direct) {
+    const places = await tryNominatim(query, near, signal);
+    if (places) return { places, degraded: false };
+  }
+
   try {
-    const res = await rescuedFetch(url.toString(), { signal });
+    // Photon a `SEARCH_PHOTON_TIMEOUT_MS` : au-delà, on passe au secours.
+    const res = await rescuedFetch(url.toString(), {
+      signal: anySignal([signal, timeoutSignal(CONFIG.SEARCH_PHOTON_TIMEOUT_MS)]),
+    });
     if (!res.ok) throw new Error(`Recherche échouée (${res.status})`);
     const data: PhotonResponse = await res.json();
     return { places: data.features.map(toPlace), degraded: false };
@@ -277,7 +363,11 @@ export async function searchPlacesDetailed(
     // Géocodeur injoignable : les adresses d'abord — c'est le repli d'origine,
     // et il vaut mieux qu'une zone partielle quand le réseau est là — puis les
     // zones téléchargées si la BAN ne répond pas non plus.
-    console.warn("[recherche] Photon injoignable, repli sur les adresses :", error);
+    console.warn("[recherche] Photon injoignable ou trop lent, repli :", error);
+    // Nominatim connaît le monde entier et les commerces : il passe avant la BAN
+    // (sauf s'il vient d'échouer, saisie validée).
+    const found = bias.direct ? null : await tryNominatim(query, near, signal);
+    if (found) return { places: found, degraded: false };
     const addresses = await searchAddresses(query, near);
     if (addresses.length) return { places: addresses, degraded: true };
     return { places: await searchOffline(query), degraded: true };

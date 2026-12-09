@@ -316,6 +316,11 @@ export const CONFIG = {
   // (`services/areaInfo.ts`) : le lieu par son identifiant OSM (population,
   // Wikidata, département), vérifié le 28 septembre 2026.
   NOMINATIM_LOOKUP_URL: "https://nominatim.openstreetmap.org/lookup",
+  // La recherche de secours (`services/geocode.ts`) : quand Photon ne répond pas
+  // en `SEARCH_PHOTON_TIMEOUT_MS`, ou à la touche Entrée. **Jamais pendant la
+  // frappe** — sa politique d'usage l'interdit — et une requête par seconde au
+  // plus, le tour étant partagé (`nominatim.ts`).
+  NOMINATIM_SEARCH_URL: "https://nominatim.openstreetmap.org/search",
 
   // Wikipédia et Wikidata (`services/wikipedia.ts`), sans clé, origine croisée
   // autorisée (vérifié le 28 septembre 2026). `{lang}` est la langue de
@@ -543,6 +548,11 @@ export const CONFIG = {
   // Attente après la dernière lettre avant d'interroger Photon. Les lieux de
   // la carte, eux, répondent à chaque lettre (`searchSeenPois`).
   SEARCH_DEBOUNCE_MS: 150,
+  // Photon abandonné au bout de 3 s (demande du 9 décembre 2026 : l'instance
+  // publique mettait ~48 s par recherche ce jour-là, et la barre attendait
+  // d'autant), puis Nominatim, qui a lui-même 5 s pour répondre.
+  SEARCH_PHOTON_TIMEOUT_MS: 3_000,
+  SEARCH_NOMINATIM_TIMEOUT_MS: 5_000,
   // Réponses de Photon gardées en mémoire : revenir sur une saisie (effacer
   // une lettre) ne coûte rien. Par saisie, centre arrondi et zoom.
   SEARCH_CACHE_SIZE: 60,

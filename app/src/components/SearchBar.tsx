@@ -89,7 +89,7 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
     onOpenChange?.(open);
     return () => onOpenChange?.(false);
   }, [open, onOpenChange]);
-  const { results, loading, degraded, dictionaries } = usePlaceSearch(query, near, { followMap: true });
+  const { results, loading, degraded, dictionaries, submit } = usePlaceSearch(query, near, { followMap: true });
   const { history, remember } = useSearchHistory();
   /**
    * Le rôle qu'on est en train de définir. Comme dans les champs d'itinéraire,
@@ -328,7 +328,10 @@ export function SearchBar({ onSelectPlace, homeWork, onRouteTo, onSearchBrand, c
             if (e.target.value === "") onClear?.();
           }}
           onFocus={() => setOpen(true)}
-          onKeyDown={(e) => e.key === "Escape" && assigning && setAssigning(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && assigning) setAssigning(null);
+            if (e.key === "Enter") submit();
+          }}
           placeholder={assigning ? t("itinerary.rolePlaceholder") : t("search.placeholder")}
           className="search-input"
         />
